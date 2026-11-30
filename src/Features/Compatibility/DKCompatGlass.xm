@@ -12,6 +12,7 @@ static char kDKCompatTopRightKey;
 static char kDKCompatBottomKey;
 static char kDKCompatPlusKey;
 static char kDKCompatBottomMaskKey;
+static char kDKCompatPlusAnchorKey;
 static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static __weak UIView *gDKCompatBottomBar;
@@ -28,29 +29,11 @@ static UIView *DKCompatValue(UIView *view, NSString *key) {
 }
 
 static void DKCompatUpdateGeometry(DKCompatGlassView *glass, CGRect frame, CGFloat radius) {
-    if (!glass) return;
-    BOOL hasExistingGeometry = glass.superview && glass.window && !CGRectIsEmpty(glass.frame);
-    BOOL changed = !CGRectEqualToRect(glass.frame, frame) ||
-                   fabs(glass.layer.cornerRadius - radius) > 0.25;
-    if (!changed) return;
-
-    if (!hasExistingGeometry) {
-        glass.frame = frame;
-        glass.layer.cornerRadius = radius;
-        return;
-    }
-
-    // Animate only real geometry changes. Repeated layout passes with identical
-    // values are ignored, avoiding a stream of redundant animations while scrolling.
-    [UIView animateWithDuration:0.22
-                          delay:0.0
-                        options:UIViewAnimationOptionBeginFromCurrentState |
-                                UIViewAnimationOptionAllowUserInteraction |
-                                UIViewAnimationOptionCurveEaseInOut
-                     animations:^{
-        glass.frame = frame;
-        glass.layer.cornerRadius = radius;
-    } completion:nil];
+    if (!glass || CGRectIsEmpty(frame)) return;
+    // Geometry is applied synchronously. Animated frame interpolation on every
+    // Douyin layout pass causes visible flashing during pinch-zoom and transitions.
+    if (!CGRectEqualToRect(glass.frame, frame)) glass.frame = frame;
+    if (fabs(glass.layer.cornerRadius - radius) > 0.25) glass.layer.cornerRadius = radius;
 }
 
 static DKCompatGlassView *DKCompatGlass(UIView *host, const void *key, CGRect frame, CGFloat radius, BOOL clear) {
@@ -96,33 +79,33 @@ static void DKCompatRemoveGlass(UIView *host, const void *key) {
     objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static void DKCompatSetCapsuleMask(DKCompatGlassView *glass, CGRect frame, CGRect disc, BOOL hasPlus, NSArray<NSValue *> *excludedFrames) {
+static void DKCompatSetBottomShapeMask(DKCompatGlassView *glass,
+                                           CGRect surfaceFrame,
+                                           CGRect capsuleFrame,
+                                           CGRect disc,
+                                           BOOL includeDisc) {
     if (!glass) return;
     CAShapeLayer *mask = objc_getAssociatedObject(glass, &kDKCompatBottomMaskKey);
-    if ((!hasPlus || CGRectIsEmpty(disc)) && excludedFrames.count == 0) {
-        if (glass.layer.mask == mask) glass.layer.mask = nil;
-        return;
-    }
     if (!mask) {
         mask = [CAShapeLayer layer];
         objc_setAssociatedObject(glass, &kDKCompatBottomMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:glass.bounds
-                                                    cornerRadius:glass.layer.cornerRadius];
-    if (hasPlus && !CGRectIsEmpty(disc)) {
-        CGRect hole = CGRectOffset(disc, -CGRectGetMinX(frame), -CGRectGetMinY(frame));
-        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:hole]];
-    }
-    for (NSValue *value in excludedFrames) {
-        CGRect itemFrame = value.CGRectValue;
-        CGRect hole = CGRectOffset(itemFrame, -CGRectGetMinX(frame), -CGRectGetMinY(frame));
-        hole = CGRectInset(hole, -1.5, -1.5);
-        if (CGRectIntersectsRect(hole, glass.bounds)) {
-            [path appendPath:[UIBezierPath bezierPathWithRoundedRect:hole cornerRadius:MIN(12.0, CGRectGetHeight(hole) / 2.0)]];
-        }
+
+    CGRect capsule = CGRectOffset(capsuleFrame,
+                                  -CGRectGetMinX(surfaceFrame),
+                                  -CGRectGetMinY(surfaceFrame));
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:capsule
+                                                    cornerRadius:CGRectGetHeight(capsule) / 2.0];
+    // The capsule and publish disc are drawn into one mask and one UIVisualEffectView.
+    // This removes the visible seam caused by stacking two independent blur surfaces.
+    if (includeDisc && !CGRectIsEmpty(disc)) {
+        CGRect circle = CGRectOffset(disc,
+                                     -CGRectGetMinX(surfaceFrame),
+                                     -CGRectGetMinY(surfaceFrame));
+        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:circle]];
     }
     mask.frame = glass.bounds;
-    mask.fillRule = kCAFillRuleEvenOdd;
+    mask.fillRule = kCAFillRuleNonZero;
     mask.fillColor = UIColor.blackColor.CGColor;
     mask.path = path.CGPath;
     glass.layer.mask = mask;
@@ -234,10 +217,10 @@ static void DKCompatApplyTopBar(UIView *container) {
 
 static void DKCompatApplyBottomBar(UIView *bar) {
     if (@available(iOS 26.0, *)) return;
+    if (!bar) return;
     gDKCompatBottomBar = bar;
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBar];
     DKCompatGlassView *glass = objc_getAssociatedObject(bar, &kDKCompatBottomKey);
-    DKCompatGlassView *plusGlass = objc_getAssociatedObject(bar, &kDKCompatPlusKey);
     if (!enabled) {
         DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
         DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
@@ -245,136 +228,127 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     }
 
     CGRect bounds = bar.bounds;
-    if (CGRectIsEmpty(bounds)) {
-        DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
-        DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
-        return;
-    }
+    // During page changes Douyin temporarily reports empty bounds/buttons. Keep the
+    // existing material attached; removing and recreating UIVisualEffectView flashes.
+    if (CGRectIsEmpty(bounds)) return;
     NSArray *buttons = DKCompatObject(bar, @"tabBarButtons");
-    if (![buttons isKindOfClass:NSArray.class]) {
-        DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
-        DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
-        return;
-    }
+    if (![buttons isKindOfClass:NSArray.class]) return;
 
-    NSMutableArray<NSValue *> *visibleFrames = [NSMutableArray array];
-    NSMutableArray<NSValue *> *excludedFrames = [NSMutableArray array];
+    NSMutableArray<NSValue *> *slotFrames = [NSMutableArray array];
     UIView *publishButton = nil;
     for (id candidate in buttons) {
         if (![candidate isKindOfClass:UIView.class]) continue;
         UIView *button = candidate;
-        id typeValue = DKCompatObject(candidate, @"type");
-        NSInteger type = [typeValue respondsToSelector:@selector(integerValue)] ? [typeValue integerValue] : -1;
+        NSInteger type = [DKCompatObject(candidate, @"type") respondsToSelector:@selector(integerValue)]
+            ? [DKCompatObject(candidate, @"type") integerValue] : -1;
         if (type == 2) {
-            if (DKCompatHasVisibleVisualContent(button, bar)) publishButton = button;
+            // Keep the original publish-button frame even while its icon is hidden.
+            // That frame is the permanent vertical anchor for the whole glass bar.
+            publishButton = button;
             continue;
         }
         CGRect itemFrame = DKCompatFrameInContainer(button, bar);
-        if (!DKCompatHasVisibleVisualContent(button, bar)) {
-            if (!CGRectIsEmpty(itemFrame)) [excludedFrames addObject:[NSValue valueWithCGRect:itemFrame]];
-            continue;
+        if (!CGRectIsEmpty(itemFrame)) [slotFrames addObject:[NSValue valueWithCGRect:itemFrame]];
+    }
+
+    CGRect anchorFrame = CGRectZero;
+    BOOL hasAnchor = NO;
+    if (publishButton) {
+        CGRect current = DKCompatFrameInContainer(publishButton, bar);
+        if (!CGRectIsEmpty(current)) {
+            anchorFrame = current;
+            hasAnchor = YES;
+            objc_setAssociatedObject(bar, &kDKCompatPlusAnchorKey,
+                                     [NSValue valueWithCGRect:current],
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        if (!CGRectIsEmpty(itemFrame)) [visibleFrames addObject:[NSValue valueWithCGRect:itemFrame]];
+    }
+    if (!hasAnchor) {
+        NSValue *cached = objc_getAssociatedObject(bar, &kDKCompatPlusAnchorKey);
+        if ([cached isKindOfClass:NSValue.class]) {
+            anchorFrame = cached.CGRectValue;
+            hasAnchor = !CGRectIsEmpty(anchorFrame);
+        }
     }
 
-    // No visible tab items means no capsule; never leave a floating empty glass strip.
-    if (visibleFrames.count == 0) {
-        DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
-        glass = nil;
-    }
-
+    BOOL plusVisible = publishButton && DKCompatHasVisibleVisualContent(publishButton, bar);
     UIUserInterfaceStyle adaptiveStyle = DKCompatAdaptiveStyleForTabButtons(buttons, bar);
-
-    BOOL hasPlus = publishButton != nil;
-    CGRect buttonFrame = hasPlus ? DKCompatFrameInContainer(publishButton, bar) : CGRectZero;
-    if (hasPlus && CGRectIsEmpty(buttonFrame)) {
-        hasPlus = NO;
-        publishButton = nil;
-    }
-
     CGFloat hScale = MAX(0.60, MIN(2.0, DKAdjustValue(DKKeyGlassTabBarCapsuleHeight) / 100.0));
     CGFloat plusScale = MAX(0.60, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarPlusSize) / 100.0));
     CGFloat maxHeight = MAX(30.0, CGRectGetHeight(bounds) - 8.0);
-    CGFloat diameter = 0.0;
-    CGFloat h = 0.0;
-    if (hasPlus) {
-        CGFloat baseDiameter = MIN(CGRectGetWidth(buttonFrame), CGRectGetHeight(buttonFrame));
-        // Keep the plus disc at its own size; the capsule height slider scales from that disc.
+    CGFloat diameter = 48.0;
+    if (hasAnchor) {
+        CGFloat baseDiameter = MIN(CGRectGetWidth(anchorFrame), CGRectGetHeight(anchorFrame));
         diameter = MIN(MAX(30.0, baseDiameter * plusScale), maxHeight);
-        h = MIN(MAX(30.0, diameter * hScale), maxHeight);
-    } else {
-        h = MIN(MAX(30.0, 54.0 * hScale), maxHeight);
     }
+    CGFloat h = MIN(MAX(30.0, diameter * hScale), maxHeight);
 
     CGRect disc = CGRectZero;
-    if (hasPlus) {
-        disc = CGRectMake(CGRectGetMidX(buttonFrame) - diameter / 2.0,
-                          CGRectGetMidY(buttonFrame) - diameter / 2.0, diameter, diameter);
-        if (!plusGlass) {
-            plusGlass = [[DKCompatGlassView alloc] initWithClear:
-                [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear]];
-            objc_setAssociatedObject(bar, &kDKCompatPlusKey, plusGlass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
-        plusGlass.clear = clear;
-        plusGlass.adaptiveStyle = adaptiveStyle;
-        if (plusGlass.superview != bar) {
-            if (glass && glass.superview == bar) [bar insertSubview:plusGlass aboveSubview:glass];
-            else [bar insertSubview:plusGlass atIndex:MIN(1, bar.subviews.count)];
-        }
-        if (glass && glass.superview == bar &&
-            [bar.subviews indexOfObjectIdenticalTo:plusGlass] < [bar.subviews indexOfObjectIdenticalTo:glass]) {
-            [bar insertSubview:plusGlass aboveSubview:glass];
-        }
-        if (publishButton.superview == bar &&
-            [bar.subviews indexOfObjectIdenticalTo:plusGlass] > [bar.subviews indexOfObjectIdenticalTo:publishButton]) {
-            [bar insertSubview:plusGlass belowSubview:publishButton];
-        }
-        DKCompatUpdateGeometry(plusGlass, disc, diameter / 2.0);
-        plusGlass.layer.masksToBounds = YES;
-    } else {
-        DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
-        plusGlass = nil;
+    if (plusVisible && hasAnchor) {
+        disc = CGRectMake(CGRectGetMidX(anchorFrame) - diameter / 2.0,
+                          CGRectGetMidY(anchorFrame) - diameter / 2.0,
+                          diameter, diameter);
     }
 
-    if (visibleFrames.count > 0) {
-        CGFloat minX = CGFLOAT_MAX;
-        CGFloat maxX = -CGFLOAT_MAX;
-        for (NSValue *value in visibleFrames) {
-            CGRect f = value.CGRectValue;
-            minX = MIN(minX, CGRectGetMinX(f));
-            maxX = MAX(maxX, CGRectGetMaxX(f));
-        }
-        CGFloat widthScale = MAX(0.70, MIN(1.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
-        CGFloat rawWidth = MAX(0.0, maxX - minX) + 24.0;
-        CGFloat w = MIN(MAX(52.0, CGRectGetWidth(bounds) - 16.0), MAX(52.0, rawWidth * widthScale));
-        CGFloat centerX = (minX + maxX) / 2.0;
-        centerX = MAX(w / 2.0 + 8.0, MIN(CGRectGetWidth(bounds) - w / 2.0 - 8.0, centerX));
-        CGFloat centerY = hasPlus ? CGRectGetMidY(buttonFrame) : CGRectGetMaxY(bounds) - h / 2.0 - 7.0;
-        centerY = MAX(h / 2.0, MIN(CGRectGetHeight(bounds) - h / 2.0, centerY));
-        CGRect frame = CGRectMake(centerX - w / 2.0, centerY - h / 2.0, w, h);
-
-        if (!glass) {
-            glass = [[DKCompatGlassView alloc] initWithClear:
-                [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear]];
-            objc_setAssociatedObject(bar, &kDKCompatBottomKey, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            // Keep the compatibility material above the native background and below the tab content.
-            NSUInteger index = 0;
-            for (NSUInteger i = 0; i < bar.subviews.count; i++) {
-                UIView *candidate = bar.subviews[i];
-                NSString *name = NSStringFromClass(candidate.class);
-                if ([name containsString:@"Background"] || [name containsString:@"Blur"] ||
-                    [name containsString:@"Backdrop"] || [name containsString:@"SkinContainer"]) index = i + 1;
-            }
-            [bar insertSubview:glass atIndex:MIN(index, bar.subviews.count)];
-        }
-        BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
-        glass.clear = clear;
-        glass.adaptiveStyle = adaptiveStyle;
-        DKCompatUpdateGeometry(glass, frame, h / 2.0);
-        glass.layer.masksToBounds = YES;
-        DKCompatSetCapsuleMask(glass, frame, disc, hasPlus, excludedFrames);
+    // Use every tab's original slot, not only currently visible icons. Hiding any
+    // icon therefore never shifts or resizes the glass capsule around the remaining ones.
+    if (slotFrames.count == 0 && !glass) return;
+    CGFloat minX = CGFLOAT_MAX;
+    CGFloat maxX = -CGFLOAT_MAX;
+    for (NSValue *value in slotFrames) {
+        CGRect f = value.CGRectValue;
+        minX = MIN(minX, CGRectGetMinX(f));
+        maxX = MAX(maxX, CGRectGetMaxX(f));
     }
+    if (slotFrames.count == 0 && glass) {
+        // Keep the last stable geometry during transient empty-layout frames.
+        return;
+    }
+
+    CGFloat widthScale = MAX(0.70, MIN(1.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
+    CGFloat rawWidth = MAX(0.0, maxX - minX) + 24.0;
+    CGFloat w = MIN(MAX(52.0, CGRectGetWidth(bounds) - 16.0), MAX(52.0, rawWidth * widthScale));
+    CGFloat centerX = (minX + maxX) / 2.0;
+    centerX = MAX(w / 2.0 + 8.0, MIN(CGRectGetWidth(bounds) - w / 2.0 - 8.0, centerX));
+
+    // The plus-button coordinate is the sole vertical reference, whether the plus
+    // icon is shown or hidden. Never switch to a newly calculated fallback position.
+    CGFloat centerY = hasAnchor ? CGRectGetMidY(anchorFrame)
+                                : CGRectGetMaxY(bounds) - h / 2.0 - 7.0;
+    centerY = MAX(h / 2.0, MIN(CGRectGetHeight(bounds) - h / 2.0, centerY));
+    CGRect capsuleFrame = CGRectMake(centerX - w / 2.0, centerY - h / 2.0, w, h);
+    CGRect surfaceFrame = capsuleFrame;
+    if (plusVisible && !CGRectIsEmpty(disc)) surfaceFrame = CGRectUnion(capsuleFrame, disc);
+
+    if (!glass) {
+        glass = [[DKCompatGlassView alloc] initWithClear:
+            [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear]];
+        objc_setAssociatedObject(bar, &kDKCompatBottomKey, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSUInteger index = 0;
+        for (NSUInteger i = 0; i < bar.subviews.count; i++) {
+            UIView *candidate = bar.subviews[i];
+            NSString *name = NSStringFromClass(candidate.class);
+            if ([name containsString:@"Background"] || [name containsString:@"Blur"] ||
+                [name containsString:@"Backdrop"] || [name containsString:@"SkinContainer"]) index = i + 1;
+        }
+        [bar insertSubview:glass atIndex:MIN(index, bar.subviews.count)];
+    }
+
+    BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
+    glass.clear = clear;
+    glass.adaptiveStyle = adaptiveStyle;
+    if (glass.superview != bar) [bar insertSubview:glass atIndex:0];
+    // Keep the single continuous glass surface below all tab-button content.
+    for (UIView *button in buttons) {
+        if ([button isKindOfClass:UIView.class] && button.superview == bar) {
+            NSUInteger glassIndex = [bar.subviews indexOfObjectIdenticalTo:glass];
+            NSUInteger buttonIndex = [bar.subviews indexOfObjectIdenticalTo:button];
+            if (glassIndex > buttonIndex) [bar insertSubview:glass belowSubview:button];
+        }
+    }
+    DKCompatUpdateGeometry(glass, surfaceFrame, h / 2.0);
+    glass.layer.masksToBounds = YES;
+    DKCompatSetBottomShapeMask(glass, surfaceFrame, capsuleFrame, disc, plusVisible);
 }
 
 static void DKCompatApplyTopBar(UIView *container);
