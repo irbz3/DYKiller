@@ -51,6 +51,14 @@ static DKCompatGlassView *DKCompatGlass(UIView *host, const void *key, CGRect fr
 }
 
 
+static BOOL DKCompatIsDescendantOfHost(UIView *view, UIView *host) {
+    if (!view || !host) return NO;
+    for (UIView *current = view; current; current = current.superview) {
+        if (current == host) return YES;
+    }
+    return NO;
+}
+
 static BOOL DKCompatIsVisibleInHost(UIView *view, UIView *host) {
     if (!view || !host) return NO;
     for (UIView *current = view; current; current = current.superview) {
@@ -105,11 +113,15 @@ static void DKCompatSetBottomShapeMask(DKCompatGlassView *glass,
                                      -CGRectGetMinY(surfaceFrame));
         [path appendPath:[UIBezierPath bezierPathWithOvalInRect:circle]];
     }
-    mask.frame = glass.bounds;
+    // Avoid invalidating the live backdrop on every layout pass. Replacing an
+    // unchanged mask path repeatedly can make UIVisualEffectView visibly pulse.
+    if (!CGRectEqualToRect(mask.frame, glass.bounds)) mask.frame = glass.bounds;
     mask.fillRule = kCAFillRuleNonZero;
     mask.fillColor = UIColor.blackColor.CGColor;
-    mask.path = path.CGPath;
-    glass.layer.mask = mask;
+    if (!mask.path || !CGPathEqualToPath(mask.path, path.CGPath)) {
+        mask.path = path.CGPath;
+    }
+    if (glass.layer.mask != mask) glass.layer.mask = mask;
 }
 
 static CGRect DKCompatFrameInContainer(UIView *view, UIView *container) {
@@ -172,48 +184,61 @@ static void DKCompatApplyTopBar(UIView *container) {
     CGFloat scale = MAX(0.55, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassHeight) / 100.0));
     CGFloat diameter = 36.0 * scale;
 
-    if (control && scroll && DKCompatHasVisibleVisualContent(scroll, container)) {
-        CGRect strip = DKCompatFrameInContainer(scroll, container);
-        if (!CGRectIsEmpty(strip)) {
-            CGFloat h = MIN(diameter, MAX(24.0, CGRectGetHeight(strip)));
-            CGRect frame = CGRectMake(CGRectGetMinX(strip) - 5.0, CGRectGetMidY(strip) - h / 2.0,
-                                      CGRectGetWidth(strip) + 10.0, h);
-            CGFloat length = MAX(0.70, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassLength) / 100.0));
-            frame.size.width *= length;
-            frame.origin.x = CGRectGetMidX(strip) - frame.size.width / 2.0;
-            DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
+    if (control && scroll && DKCompatIsDescendantOfHost(scroll, container)) {
+        if (DKCompatHasVisibleVisualContent(scroll, container)) {
+            CGRect strip = DKCompatFrameInContainer(scroll, container);
+            if (!CGRectIsEmpty(strip)) {
+                CGFloat h = MIN(diameter, MAX(24.0, CGRectGetHeight(strip)));
+                CGRect frame = CGRectMake(CGRectGetMinX(strip) - 5.0, CGRectGetMidY(strip) - h / 2.0,
+                                          CGRectGetWidth(strip) + 10.0, h);
+                CGFloat length = MAX(0.70, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassLength) / 100.0));
+                frame.size.width *= length;
+                frame.origin.x = CGRectGetMidX(strip) - frame.size.width / 2.0;
+                DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
+            }
         } else {
-            // Douyin briefly empties/hides this subtree during page transitions.
-            // Keep the last native material frame instead of tearing it down.
+            // The corresponding top control is still attached but hidden: its
+            // standalone glass must disappear with it. Only detached transition
+            // subtrees retain their last frame temporarily.
+            DKCompatRemoveGlass(container, &kDKCompatTopCenterKey);
         }
     } else {
-        // A transient missing subtree is not a request to remove the glass.
+        // The subtree is temporarily detached during a page transition.
+        // Keep the last native material frame until the hierarchy returns.
     }
 
-    if (left && DKCompatHasVisibleVisualContent(left, container)) {
-        CGRect f = DKCompatFrameInContainer(left, container);
-        CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
-        if (d > 0.0) {
-            DKCompatGlass(container, &kDKCompatTopLeftKey,
-                          CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+    if (left && DKCompatIsDescendantOfHost(left, container)) {
+        if (DKCompatHasVisibleVisualContent(left, container)) {
+            CGRect f = DKCompatFrameInContainer(left, container);
+            CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
+            if (d > 0.0) {
+                DKCompatGlass(container, &kDKCompatTopLeftKey,
+                              CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+            } else {
+                DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
+            }
         } else {
             DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
         }
     } else {
-        // Preserve the last frame through transient home-return visibility changes.
+        // Preserve the last frame only while the control subtree is detached.
     }
 
-    if (right && DKCompatHasVisibleVisualContent(right, container)) {
-        CGRect f = DKCompatFrameInContainer(right, container);
-        CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
-        if (d > 0.0) {
-            DKCompatGlass(container, &kDKCompatTopRightKey,
-                          CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+    if (right && DKCompatIsDescendantOfHost(right, container)) {
+        if (DKCompatHasVisibleVisualContent(right, container)) {
+            CGRect f = DKCompatFrameInContainer(right, container);
+            CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
+            if (d > 0.0) {
+                DKCompatGlass(container, &kDKCompatTopRightKey,
+                              CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+            } else {
+                DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
+            }
         } else {
             DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
         }
     } else {
-        // Preserve the last frame through transient home-return visibility changes.
+        // Preserve the last frame only while the control subtree is detached.
     }
 }
 

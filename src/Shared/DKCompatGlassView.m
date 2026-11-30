@@ -55,10 +55,11 @@
 }
 
 - (UIBlurEffect *)blurEffectForMode {
-    // Frosted = Apple's adaptive regular material, not a hand-built blur overlay.
-    // Clear = Apple's ultra-thin material so the video/image remains more visible.
+    // Frosted = Apple's adaptive thick material for a stronger native frosted-glass
+    // appearance. Clear = Apple's ultra-thin material so the video/image remains visible.
+    // Both modes are live UIVisualEffectView materials; neither uses a screenshot blur.
     UIBlurEffectStyle style = _clear ? UIBlurEffectStyleSystemUltraThinMaterial
-                                    : UIBlurEffectStyleSystemMaterial;
+                                    : UIBlurEffectStyleSystemThickMaterial;
     return [UIBlurEffect effectWithStyle:style];
 }
 
