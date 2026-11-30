@@ -180,7 +180,10 @@ static void DKCompatApplyTopBar(UIView *container) {
     UIView *scroll = DKCompatValue(control, @"multiTabSegmentedControlScollWrapperView");
     UIView *left = DKCompatValue(container, @"leftContentView");
     UIView *right = DKCompatValue(container, @"discoverEntranceContentView");
-    BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyTopBarGlassClear];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSInteger sideBarMode = [defaults integerForKey:DKKeyTopBarSideBarMode]; // 0 shown, 1 hidden, 2 removed
+    NSInteger searchMode = [defaults integerForKey:DKKeyTopBarSearchMode];   // 0 shown, 1 hidden, 2 removed
+    BOOL clear = [defaults boolForKey:DKKeyTopBarGlassClear];
     CGFloat scale = MAX(0.55, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassHeight) / 100.0));
     CGFloat diameter = 36.0 * scale;
 
@@ -207,7 +210,9 @@ static void DKCompatApplyTopBar(UIView *container) {
         // Keep the last native material frame until the hierarchy returns.
     }
 
-    if (left && DKCompatIsDescendantOfHost(left, container)) {
+    if (sideBarMode != 0) {
+        DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
+    } else if (left && DKCompatIsDescendantOfHost(left, container)) {
         if (DKCompatHasVisibleVisualContent(left, container)) {
             CGRect f = DKCompatFrameInContainer(left, container);
             CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
@@ -224,7 +229,9 @@ static void DKCompatApplyTopBar(UIView *container) {
         // Preserve the last frame only while the control subtree is detached.
     }
 
-    if (right && DKCompatIsDescendantOfHost(right, container)) {
+    if (searchMode != 0) {
+        DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
+    } else if (right && DKCompatIsDescendantOfHost(right, container)) {
         if (DKCompatHasVisibleVisualContent(right, container)) {
             CGRect f = DKCompatFrameInContainer(right, container);
             CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
