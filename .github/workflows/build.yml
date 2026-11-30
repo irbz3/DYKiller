@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - integration/ios18-liquid-glass
-      - test/ios18-glass-fix-20261201
+      - 'test/ios18-glass-fix-*'
     paths:
       - 'src/**'
       - 'Makefile'
