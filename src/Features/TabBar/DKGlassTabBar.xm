@@ -26,6 +26,9 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+// iOS 14–25 compatibility renderer entry point.
+extern void DKCompatGlassRefreshBottomBar(void);
+
 static NSString *const kDKBadgeContainerClass = @"AWENormalModeTabBarBadgeContainerView";
 static NSString *const kDKBadgeClass = @"DUXBadge";
 // 悬浮胶囊底板：iOS 26 为该类本身，iOS 27 为其子类 _UITabBarItemPlatterView，isKindOfClass 均匹配。
@@ -1251,10 +1254,9 @@ void DKGlassTabBarRefresh(void) {
     AWENormalModeTabBar *bar = gDouyinBar;
     if (@available(iOS 26.0, *)) {
         if (bar) DKGlassUpdate(bar);
-    } else if (bar) {
+    } else {
         // Re-run the iOS 18 compatibility renderer immediately after slider changes.
-        [bar setNeedsLayout];
-        [bar layoutIfNeeded];
+        DKCompatGlassRefreshBottomBar();
     }
 }
 
