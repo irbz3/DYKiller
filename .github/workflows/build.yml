@@ -68,3 +68,5 @@ jobs:
           path: |
             packages/*.deb
             packages/*.dylib
+
+# Trigger integration package build.
