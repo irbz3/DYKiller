@@ -91,19 +91,13 @@ static void DKCompatSetBottomShapeMask(DKCompatGlassView *glass,
         objc_setAssociatedObject(glass, &kDKCompatBottomMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
-    CGRect capsule = CGRectOffset(capsuleFrame,
-                                  -CGRectGetMinX(surfaceFrame),
-                                  -CGRectGetMinY(surfaceFrame));
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:capsule
-                                                    cornerRadius:CGRectGetHeight(capsule) / 2.0];
-    // The capsule and publish disc are drawn into one mask and one UIVisualEffectView.
-    // This removes the visible seam caused by stacking two independent blur surfaces.
-    if (includeDisc && !CGRectIsEmpty(disc)) {
-        CGRect circle = CGRectOffset(disc,
-                                     -CGRectGetMinX(surfaceFrame),
-                                     -CGRectGetMinY(surfaceFrame));
-        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:circle]];
-    }
+    // One continuous rounded silhouette across the capsule and publish-button
+    // footprint. Do not append a separate circle: disjoint subpaths still look like
+    // two pieces even when they share one UIVisualEffectView.
+    CGRect fullBounds = glass.bounds;
+    CGFloat radius = CGRectGetHeight(fullBounds) / 2.0;
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:fullBounds
+                                                    cornerRadius:radius];
     mask.frame = glass.bounds;
     mask.fillRule = kCAFillRuleNonZero;
     mask.fillColor = UIColor.blackColor.CGColor;
@@ -226,6 +220,9 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
         return;
     }
+    // Purge the legacy independent plus-glass view from earlier builds. The plus
+    // button now belongs to the same continuous surface as the capsule.
+    DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
 
     CGRect bounds = bar.bounds;
     // During page changes Douyin temporarily reports empty bounds/buttons. Keep the
@@ -313,8 +310,10 @@ static void DKCompatApplyBottomBar(UIView *bar) {
 
     // The plus-button coordinate is the sole vertical reference, whether the plus
     // icon is shown or hidden. Never switch to a newly calculated fallback position.
-    CGFloat centerY = hasAnchor ? CGRectGetMidY(anchorFrame)
-                                : CGRectGetMaxY(bounds) - h / 2.0 - 7.0;
+    // No fallback coordinate is permitted: without a captured plus-visible
+    // anchor, keep the last known geometry (or wait until the anchor is available).
+    if (!hasAnchor) return;
+    CGFloat centerY = CGRectGetMidY(anchorFrame);
     centerY = MAX(h / 2.0, MIN(CGRectGetHeight(bounds) - h / 2.0, centerY));
     CGRect capsuleFrame = CGRectMake(centerX - w / 2.0, centerY - h / 2.0, w, h);
     CGRect surfaceFrame = capsuleFrame;
