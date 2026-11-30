@@ -91,13 +91,20 @@ static void DKCompatSetBottomShapeMask(DKCompatGlassView *glass,
         objc_setAssociatedObject(glass, &kDKCompatBottomMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
-    // One continuous rounded silhouette across the capsule and publish-button
-    // footprint. Do not append a separate circle: disjoint subpaths still look like
-    // two pieces even when they share one UIVisualEffectView.
-    CGRect fullBounds = glass.bounds;
-    CGFloat radius = CGRectGetHeight(fullBounds) / 2.0;
-    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:fullBounds
-                                                    cornerRadius:radius];
+    // Build one connected silhouette from overlapping capsule + publish disc
+    // paths. Both are parts of the SAME mask and SAME UIVisualEffectView; overlap
+    // removes the seam while preserving the intended raised publish-button contour.
+    CGRect capsule = CGRectOffset(capsuleFrame,
+                                  -CGRectGetMinX(surfaceFrame),
+                                  -CGRectGetMinY(surfaceFrame));
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:capsule
+                                                    cornerRadius:CGRectGetHeight(capsule) / 2.0];
+    if (includeDisc && !CGRectIsEmpty(disc)) {
+        CGRect circle = CGRectOffset(disc,
+                                     -CGRectGetMinX(surfaceFrame),
+                                     -CGRectGetMinY(surfaceFrame));
+        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:circle]];
+    }
     mask.frame = glass.bounds;
     mask.fillRule = kCAFillRuleNonZero;
     mask.fillColor = UIColor.blackColor.CGColor;
@@ -305,8 +312,9 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     CGFloat widthScale = MAX(0.70, MIN(1.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
     CGFloat rawWidth = MAX(0.0, maxX - minX) + 24.0;
     CGFloat w = MIN(MAX(52.0, CGRectGetWidth(bounds) - 16.0), MAX(52.0, rawWidth * widthScale));
-    CGFloat centerX = (minX + maxX) / 2.0;
-    centerX = MAX(w / 2.0 + 8.0, MIN(CGRectGetWidth(bounds) - w / 2.0 - 8.0, centerX));
+    // Anchor the complete bottom-glass assembly to the captured publish-button
+    // X coordinate as well. Tab-slot visibility must never recenter the surface.
+    CGFloat centerX = CGRectGetMidX(anchorFrame);
 
     // The plus-button coordinate is the sole vertical reference, whether the plus
     // icon is shown or hidden. Never switch to a newly calculated fallback position.
@@ -314,7 +322,6 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     // anchor, keep the last known geometry (or wait until the anchor is available).
     if (!hasAnchor) return;
     CGFloat centerY = CGRectGetMidY(anchorFrame);
-    centerY = MAX(h / 2.0, MIN(CGRectGetHeight(bounds) - h / 2.0, centerY));
     CGRect capsuleFrame = CGRectMake(centerX - w / 2.0, centerY - h / 2.0, w, h);
     CGRect surfaceFrame = capsuleFrame;
     if (plusVisible && !CGRectIsEmpty(disc)) surfaceFrame = CGRectUnion(capsuleFrame, disc);
