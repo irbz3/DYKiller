@@ -11,6 +11,7 @@ static char kDKCompatTopLeftKey;
 static char kDKCompatTopRightKey;
 static char kDKCompatBottomKey;
 static char kDKCompatPlusKey;
+static char kDKCompatBottomMaskKey;
 static __weak UIView *gDKCompatBottomBar;
 
 static id DKCompatObject(id object, NSString *key) {
@@ -64,6 +65,57 @@ static DKCompatGlassView *DKCompatGlass(UIView *host, const void *key, CGRect fr
     return glass;
 }
 
+
+static BOOL DKCompatIsVisibleInHost(UIView *view, UIView *host) {
+    if (!view || !host) return NO;
+    for (UIView *current = view; current; current = current.superview) {
+        if (current.hidden || current.alpha <= 0.01 || current.layer.opacity <= 0.01) return NO;
+        if (current == host) return YES;
+    }
+    return NO;
+}
+
+// Treat an item as visible only while at least one of its actual text/image
+// descendants is visible. This keeps orphan glass pills from surviving hidden items.
+static BOOL DKCompatHasVisibleVisualContent(UIView *view, UIView *host) {
+    if (!DKCompatIsVisibleInHost(view, host)) return NO;
+    if ([view isKindOfClass:UILabel.class]) return ((UILabel *)view).text.length > 0;
+    if ([view isKindOfClass:UIImageView.class]) return ((UIImageView *)view).image != nil;
+    for (UIView *child in view.subviews) {
+        if (DKCompatHasVisibleVisualContent(child, host)) return YES;
+    }
+    return view.subviews.count == 0;
+}
+
+static void DKCompatRemoveGlass(UIView *host, const void *key) {
+    if (!host) return;
+    DKCompatGlassView *glass = objc_getAssociatedObject(host, key);
+    [glass removeFromSuperview];
+    objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void DKCompatSetCapsuleMask(DKCompatGlassView *glass, CGRect frame, CGRect disc, BOOL hasPlus) {
+    if (!glass) return;
+    CAShapeLayer *mask = objc_getAssociatedObject(glass, &kDKCompatBottomMaskKey);
+    if (!hasPlus || CGRectIsEmpty(disc)) {
+        if (glass.layer.mask == mask) glass.layer.mask = nil;
+        return;
+    }
+    if (!mask) {
+        mask = [CAShapeLayer layer];
+        objc_setAssociatedObject(glass, &kDKCompatBottomMaskKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:glass.bounds
+                                                    cornerRadius:glass.layer.cornerRadius];
+    CGRect hole = CGRectOffset(disc, -CGRectGetMinX(frame), -CGRectGetMinY(frame));
+    [path appendPath:[UIBezierPath bezierPathWithOvalInRect:hole]];
+    mask.frame = glass.bounds;
+    mask.fillRule = kCAFillRuleEvenOdd;
+    mask.fillColor = UIColor.blackColor.CGColor;
+    mask.path = path.CGPath;
+    glass.layer.mask = mask;
+}
+
 static CGRect DKCompatFrameInContainer(UIView *view, UIView *container) {
     if (!view || !container || view.window != container.window) return CGRectZero;
     return [view convertRect:view.bounds toView:container];
@@ -73,16 +125,12 @@ static void DKCompatApplyTopBar(UIView *container) {
     if (@available(iOS 26.0, *)) return;
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyTopBarGlass];
     if (!enabled) {
-        for (NSValue *keyValue in @[ [NSValue valueWithPointer:&kDKCompatTopCenterKey],
-                                     [NSValue valueWithPointer:&kDKCompatTopLeftKey],
-                                     [NSValue valueWithPointer:&kDKCompatTopRightKey] ]) {
-            const void *key = [keyValue pointerValue];
-            DKCompatGlassView *glass = objc_getAssociatedObject(container, key);
-            [glass removeFromSuperview];
-            objc_setAssociatedObject(container, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
+        DKCompatRemoveGlass(container, &kDKCompatTopCenterKey);
+        DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
+        DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
         return;
     }
+
     UIView *control = DKCompatValue(container, @"segmentControlView");
     UIView *scroll = DKCompatValue(control, @"multiTabSegmentedControlScollWrapperView");
     UIView *left = DKCompatValue(container, @"leftContentView");
@@ -90,27 +138,48 @@ static void DKCompatApplyTopBar(UIView *container) {
     BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyTopBarGlassClear];
     CGFloat scale = MAX(0.55, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassHeight) / 100.0));
     CGFloat diameter = 36.0 * scale;
-    if (scroll && control) {
+
+    if (control && scroll && DKCompatHasVisibleVisualContent(scroll, container)) {
         CGRect strip = DKCompatFrameInContainer(scroll, container);
-        CGFloat h = MIN(diameter, MAX(24.0, CGRectGetHeight(strip)));
-        CGRect frame = CGRectMake(CGRectGetMinX(strip) - 5.0, CGRectGetMidY(strip) - h / 2.0,
-                                  CGRectGetWidth(strip) + 10.0, h);
-        CGFloat length = MAX(0.70, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassLength) / 100.0));
-        frame.size.width *= length;
-        frame.origin.x = CGRectGetMidX(strip) - frame.size.width / 2.0;
-        DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
+        if (!CGRectIsEmpty(strip)) {
+            CGFloat h = MIN(diameter, MAX(24.0, CGRectGetHeight(strip)));
+            CGRect frame = CGRectMake(CGRectGetMinX(strip) - 5.0, CGRectGetMidY(strip) - h / 2.0,
+                                      CGRectGetWidth(strip) + 10.0, h);
+            CGFloat length = MAX(0.70, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassLength) / 100.0));
+            frame.size.width *= length;
+            frame.origin.x = CGRectGetMidX(strip) - frame.size.width / 2.0;
+            DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
+        } else {
+            DKCompatRemoveGlass(container, &kDKCompatTopCenterKey);
+        }
+    } else {
+        DKCompatRemoveGlass(container, &kDKCompatTopCenterKey);
     }
-    if (left) {
+
+    if (left && DKCompatHasVisibleVisualContent(left, container)) {
         CGRect f = DKCompatFrameInContainer(left, container);
         CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
-        DKCompatGlass(container, &kDKCompatTopLeftKey,
-                      CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+        if (d > 0.0) {
+            DKCompatGlass(container, &kDKCompatTopLeftKey,
+                          CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+        } else {
+            DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
+        }
+    } else {
+        DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
     }
-    if (right) {
+
+    if (right && DKCompatHasVisibleVisualContent(right, container)) {
         CGRect f = DKCompatFrameInContainer(right, container);
         CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
-        DKCompatGlass(container, &kDKCompatTopRightKey,
-                      CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+        if (d > 0.0) {
+            DKCompatGlass(container, &kDKCompatTopRightKey,
+                          CGRectMake(CGRectGetMidX(f)-d/2, CGRectGetMidY(f)-d/2, d, d), d/2, clear);
+        } else {
+            DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
+        }
+    } else {
+        DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
     }
 }
 
@@ -121,77 +190,127 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     DKCompatGlassView *glass = objc_getAssociatedObject(bar, &kDKCompatBottomKey);
     DKCompatGlassView *plusGlass = objc_getAssociatedObject(bar, &kDKCompatPlusKey);
     if (!enabled) {
-        [glass removeFromSuperview];
-        [plusGlass removeFromSuperview];
-        objc_setAssociatedObject(bar, &kDKCompatBottomKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(bar, &kDKCompatPlusKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
+        DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
         return;
     }
+
     CGRect bounds = bar.bounds;
     if (CGRectIsEmpty(bounds)) return;
-    CGFloat hScale = MAX(0.65, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarCapsuleHeight) / 100.0));
-    CGFloat h = MIN(54.0 * hScale, MAX(30.0, CGRectGetHeight(bounds) - 8.0));
-    CGFloat widthScale = MAX(0.70, MIN(1.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
-    CGFloat w = MAX(160.0, (CGRectGetWidth(bounds) - 32.0) * widthScale);
-    CGRect frame = CGRectMake(CGRectGetMidX(bounds) - w/2.0,
-                              CGRectGetMaxY(bounds) - h - 7.0, w, h);
-    if (!glass) {
-        glass = [[DKCompatGlassView alloc] initWithClear:[[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear]];
-        objc_setAssociatedObject(bar, &kDKCompatBottomKey, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        // Insert above native background/blur views, but below tab buttons and labels.
-        NSUInteger index = 0;
-        for (NSUInteger i = 0; i < bar.subviews.count; i++) {
-            UIView *candidate = bar.subviews[i];
-            NSString *name = NSStringFromClass(candidate.class);
-            if ([name containsString:@"Background"] || [name containsString:@"Blur"] ||
-                [name containsString:@"Backdrop"] || [name containsString:@"SkinContainer"]) index = i + 1;
-        }
-        [bar insertSubview:glass atIndex:MIN(index, bar.subviews.count)];
-    }
-    BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
-    glass.clear = clear;
-    DKCompatUpdateGeometry(glass, frame, h / 2.0);
-    glass.layer.masksToBounds = YES;
-
-    // The center publish button gets its own independently adjustable glass disc.
     NSArray *buttons = DKCompatObject(bar, @"tabBarButtons");
+    if (![buttons isKindOfClass:NSArray.class]) return;
+
+    NSMutableArray<NSValue *> *visibleFrames = [NSMutableArray array];
     UIView *publishButton = nil;
     for (id candidate in buttons) {
-        id type = DKCompatObject(candidate, @"type");
-        if ([type respondsToSelector:@selector(longLongValue)]
-            && [type longLongValue] == 2 && [candidate isKindOfClass:UIView.class]) {
-            publishButton = candidate;
-            break;
+        if (![candidate isKindOfClass:UIView.class]) continue;
+        UIView *button = candidate;
+        id typeValue = DKCompatObject(candidate, @"type");
+        NSInteger type = [typeValue respondsToSelector:@selector(integerValue)] ? [typeValue integerValue] : -1;
+        if (type == 2) {
+            if (DKCompatHasVisibleVisualContent(button, bar)) publishButton = button;
+            continue;
         }
+        if (!DKCompatHasVisibleVisualContent(button, bar)) continue;
+        CGRect itemFrame = DKCompatFrameInContainer(button, bar);
+        if (!CGRectIsEmpty(itemFrame)) [visibleFrames addObject:[NSValue valueWithCGRect:itemFrame]];
     }
-    if (publishButton) {
+
+    // No visible tab items means no capsule; never leave a floating empty glass strip.
+    if (visibleFrames.count == 0) {
+        DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
+        glass = nil;
+    }
+
+    BOOL hasPlus = publishButton != nil;
+    CGRect buttonFrame = hasPlus ? DKCompatFrameInContainer(publishButton, bar) : CGRectZero;
+    if (hasPlus && CGRectIsEmpty(buttonFrame)) {
+        hasPlus = NO;
+        publishButton = nil;
+    }
+
+    CGFloat hScale = MAX(0.65, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarCapsuleHeight) / 100.0));
+    CGFloat plusScale = MAX(0.60, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarPlusSize) / 100.0));
+    CGFloat maxHeight = MAX(30.0, CGRectGetHeight(bounds) - 8.0);
+    CGFloat diameter = 0.0;
+    CGFloat h = 0.0;
+    if (hasPlus) {
+        CGFloat baseDiameter = MIN(CGRectGetWidth(buttonFrame), CGRectGetHeight(buttonFrame));
+        // The height slider scales the capsule and center disc together.
+        diameter = MIN(MAX(30.0, baseDiameter * plusScale * hScale), maxHeight);
+        h = diameter;
+    } else {
+        h = MIN(MAX(30.0, 54.0 * hScale), maxHeight);
+    }
+
+    CGRect disc = CGRectZero;
+    if (hasPlus) {
+        disc = CGRectMake(CGRectGetMidX(buttonFrame) - diameter / 2.0,
+                          CGRectGetMidY(buttonFrame) - diameter / 2.0, diameter, diameter);
         if (!plusGlass) {
-            plusGlass = [[DKCompatGlassView alloc] initWithClear:clear];
+            plusGlass = [[DKCompatGlassView alloc] initWithClear:
+                [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear]];
             objc_setAssociatedObject(bar, &kDKCompatPlusKey, plusGlass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        if (publishButton.superview == bar) {
-            if (plusGlass.superview != bar ||
-                [bar.subviews indexOfObjectIdenticalTo:plusGlass] > [bar.subviews indexOfObjectIdenticalTo:publishButton]) {
-                [bar insertSubview:plusGlass belowSubview:publishButton];
-            }
-        } else if (plusGlass.superview != bar) {
-            [bar insertSubview:plusGlass atIndex:MIN(1, bar.subviews.count)];
-        }
+        BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
         plusGlass.clear = clear;
-        CGRect buttonFrame = [publishButton convertRect:publishButton.bounds toView:bar];
-        CGFloat baseDiameter = MIN(CGRectGetWidth(buttonFrame), CGRectGetHeight(buttonFrame));
-        CGFloat plusScale = MAX(0.60, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarPlusSize) / 100.0));
-        CGFloat diameter = baseDiameter * plusScale;
-        CGRect disc = CGRectMake(CGRectGetMidX(buttonFrame) - diameter / 2.0,
-                                 CGRectGetMidY(buttonFrame) - diameter / 2.0, diameter, diameter);
+        if (plusGlass.superview != bar) {
+            if (glass && glass.superview == bar) [bar insertSubview:plusGlass aboveSubview:glass];
+            else [bar insertSubview:plusGlass atIndex:MIN(1, bar.subviews.count)];
+        }
+        if (glass && glass.superview == bar &&
+            [bar.subviews indexOfObjectIdenticalTo:plusGlass] < [bar.subviews indexOfObjectIdenticalTo:glass]) {
+            [bar insertSubview:plusGlass aboveSubview:glass];
+        }
+        if (publishButton.superview == bar &&
+            [bar.subviews indexOfObjectIdenticalTo:plusGlass] > [bar.subviews indexOfObjectIdenticalTo:publishButton]) {
+            [bar insertSubview:plusGlass belowSubview:publishButton];
+        }
         DKCompatUpdateGeometry(plusGlass, disc, diameter / 2.0);
         plusGlass.layer.masksToBounds = YES;
-    } else if (plusGlass) {
-        [plusGlass removeFromSuperview];
-        objc_setAssociatedObject(bar, &kDKCompatPlusKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
+        plusGlass = nil;
+    }
+
+    if (visibleFrames.count > 0) {
+        CGFloat minX = CGFLOAT_MAX;
+        CGFloat maxX = -CGFLOAT_MAX;
+        for (NSValue *value in visibleFrames) {
+            CGRect f = value.CGRectValue;
+            minX = MIN(minX, CGRectGetMinX(f));
+            maxX = MAX(maxX, CGRectGetMaxX(f));
+        }
+        CGFloat widthScale = MAX(0.70, MIN(1.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
+        CGFloat rawWidth = MAX(0.0, maxX - minX) + 24.0;
+        CGFloat w = MIN(MAX(52.0, CGRectGetWidth(bounds) - 16.0), MAX(52.0, rawWidth * widthScale));
+        CGFloat centerX = (minX + maxX) / 2.0;
+        centerX = MAX(w / 2.0 + 8.0, MIN(CGRectGetWidth(bounds) - w / 2.0 - 8.0, centerX));
+        CGFloat centerY = hasPlus ? CGRectGetMidY(buttonFrame) : CGRectGetMaxY(bounds) - h / 2.0 - 7.0;
+        centerY = MAX(h / 2.0, MIN(CGRectGetHeight(bounds) - h / 2.0, centerY));
+        CGRect frame = CGRectMake(centerX - w / 2.0, centerY - h / 2.0, w, h);
+
+        if (!glass) {
+            glass = [[DKCompatGlassView alloc] initWithClear:
+                [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear]];
+            objc_setAssociatedObject(bar, &kDKCompatBottomKey, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            // Keep the compatibility material above the native background and below the tab content.
+            NSUInteger index = 0;
+            for (NSUInteger i = 0; i < bar.subviews.count; i++) {
+                UIView *candidate = bar.subviews[i];
+                NSString *name = NSStringFromClass(candidate.class);
+                if ([name containsString:@"Background"] || [name containsString:@"Blur"] ||
+                    [name containsString:@"Backdrop"] || [name containsString:@"SkinContainer"]) index = i + 1;
+            }
+            [bar insertSubview:glass atIndex:MIN(index, bar.subviews.count)];
+        }
+        BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
+        glass.clear = clear;
+        DKCompatUpdateGeometry(glass, frame, h / 2.0);
+        glass.layer.masksToBounds = YES;
+        DKCompatSetCapsuleMask(glass, frame, disc, hasPlus);
     }
 }
-
 %group DKCompatGlassHooks
 %hook AWEFeedTopBarContainer
 - (void)layoutSubviews { %orig; DKCompatApplyTopBar((UIView *)self); }
