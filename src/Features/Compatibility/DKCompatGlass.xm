@@ -183,10 +183,11 @@ static void DKCompatApplyTopBar(UIView *container) {
             frame.origin.x = CGRectGetMidX(strip) - frame.size.width / 2.0;
             DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
         } else {
-            DKCompatRemoveGlass(container, &kDKCompatTopCenterKey);
+            // Douyin briefly empties/hides this subtree during page transitions.
+            // Keep the last native material frame instead of tearing it down.
         }
     } else {
-        DKCompatRemoveGlass(container, &kDKCompatTopCenterKey);
+        // A transient missing subtree is not a request to remove the glass.
     }
 
     if (left && DKCompatHasVisibleVisualContent(left, container)) {
@@ -199,7 +200,7 @@ static void DKCompatApplyTopBar(UIView *container) {
             DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
         }
     } else {
-        DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
+        // Preserve the last frame through transient home-return visibility changes.
     }
 
     if (right && DKCompatHasVisibleVisualContent(right, container)) {
@@ -212,7 +213,7 @@ static void DKCompatApplyTopBar(UIView *container) {
             DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
         }
     } else {
-        DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
+        // Preserve the last frame through transient home-return visibility changes.
     }
 }
 
