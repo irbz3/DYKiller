@@ -51,7 +51,7 @@ static void DKAdjustLoad(NSArray<NSString *> **outKeys, NSDictionary<NSString *,
         DKAdjustAdd(list, map, DKKeyTopBarGlassHeight, DKAdjustKindScale, 70, 100, 100);
         DKAdjustAdd(list, map, DKKeyTopBarGlassLength, DKAdjustKindScale, 50, 100, 100);
         // 悬浮玻璃底栏
-        DKAdjustAdd(list, map, DKKeyGlassTabBarCapsuleHeight, DKAdjustKindScale, 60, 100, 100);
+        DKAdjustAdd(list, map, DKKeyGlassTabBarCapsuleHeight, DKAdjustKindScale, 60, 200, 100);
         DKAdjustAdd(list, map, DKKeyGlassTabBarCapsuleLength, DKAdjustKindScale, 80, 100, 100);
         DKAdjustAdd(list, map, DKKeyGlassTabBarPlusSize, DKAdjustKindScale, 60, 100, 100);
         keys = [list copy];

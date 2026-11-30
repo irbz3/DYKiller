@@ -4,6 +4,7 @@
 #import "DKGlassGuard.h"
 #import "DKKeys.h"
 #import "DKAdjustRange.h"
+#import "DKVideoFullscreen.h"
 #import <objc/runtime.h>
 
 static char kDKCompatTopCenterKey;
@@ -12,6 +13,8 @@ static char kDKCompatTopRightKey;
 static char kDKCompatBottomKey;
 static char kDKCompatPlusKey;
 static char kDKCompatBottomMaskKey;
+static char kDKCompatTopRetryKey;
+static char kDKCompatBottomRetryKey;
 static __weak UIView *gDKCompatBottomBar;
 
 static id DKCompatObject(id object, NSString *key) {
@@ -189,7 +192,9 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBar];
     DKCompatGlassView *glass = objc_getAssociatedObject(bar, &kDKCompatBottomKey);
     DKCompatGlassView *plusGlass = objc_getAssociatedObject(bar, &kDKCompatPlusKey);
-    if (!enabled) {
+    if (!enabled || DKVideoFullscreenOn()) {
+        // Video-fullscreen mode requires a transparent native tab bar; keep its buttons,
+        // but temporarily remove both compatibility glass backplates.
         DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
         DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
         return;
@@ -229,16 +234,16 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         publishButton = nil;
     }
 
-    CGFloat hScale = MAX(0.65, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarCapsuleHeight) / 100.0));
+    CGFloat hScale = MAX(0.60, MIN(2.0, DKAdjustValue(DKKeyGlassTabBarCapsuleHeight) / 100.0));
     CGFloat plusScale = MAX(0.60, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarPlusSize) / 100.0));
     CGFloat maxHeight = MAX(30.0, CGRectGetHeight(bounds) - 8.0);
     CGFloat diameter = 0.0;
     CGFloat h = 0.0;
     if (hasPlus) {
         CGFloat baseDiameter = MIN(CGRectGetWidth(buttonFrame), CGRectGetHeight(buttonFrame));
-        // The height slider scales the capsule and center disc together.
-        diameter = MIN(MAX(30.0, baseDiameter * plusScale * hScale), maxHeight);
-        h = diameter;
+        // Keep the plus disc at its own size; the capsule height slider scales from that disc.
+        diameter = MIN(MAX(30.0, baseDiameter * plusScale), maxHeight);
+        h = MIN(MAX(30.0, diameter * hScale), maxHeight);
     } else {
         h = MIN(MAX(30.0, 54.0 * hScale), maxHeight);
     }
@@ -311,14 +316,73 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         DKCompatSetCapsuleMask(glass, frame, disc, hasPlus);
     }
 }
+
+static BOOL DKCompatTopBarHasGeometry(UIView *container) {
+    if (!container || !container.window) return NO;
+    UIView *control = DKCompatValue(container, @"segmentControlView");
+    UIView *scroll = DKCompatValue(control, @"multiTabSegmentedControlScollWrapperView");
+    UIView *left = DKCompatValue(container, @"leftContentView");
+    UIView *right = DKCompatValue(container, @"discoverEntranceContentView");
+    return (scroll && DKCompatHasVisibleVisualContent(scroll, container) &&
+            !CGRectIsEmpty(DKCompatFrameInContainer(scroll, container))) ||
+           (left && DKCompatHasVisibleVisualContent(left, container) &&
+            !CGRectIsEmpty(DKCompatFrameInContainer(left, container))) ||
+           (right && DKCompatHasVisibleVisualContent(right, container) &&
+            !CGRectIsEmpty(DKCompatFrameInContainer(right, container)));
+}
+
+static BOOL DKCompatBottomBarHasGeometry(UIView *bar) {
+    if (!bar || !bar.window) return NO;
+    NSArray *buttons = DKCompatObject(bar, @"tabBarButtons");
+    if (![buttons isKindOfClass:NSArray.class] || buttons.count == 0) return NO;
+    for (id candidate in buttons) {
+        if (![candidate isKindOfClass:UIView.class]) continue;
+        UIView *button = candidate;
+        if (button.superview && !CGRectIsEmpty(DKCompatFrameInContainer(button, bar))) return YES;
+    }
+    return NO;
+}
+
+static void DKCompatApplyTopBar(UIView *container);
+static void DKCompatApplyBottomBar(UIView *bar);
+
+static void DKCompatRetryLayout(UIView *host, const void *key, BOOL topBar, NSUInteger attempt) {
+    static const NSTimeInterval delays[] = { 0.08, 0.18, 0.35, 0.70, 1.20 };
+    if (!host || attempt >= sizeof(delays) / sizeof(delays[0])) {
+        if (host) objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    __weak UIView *weakHost = host;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[attempt] * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        UIView *strongHost = weakHost;
+        if (!strongHost) return;
+        if (topBar) DKCompatApplyTopBar(strongHost);
+        else DKCompatApplyBottomBar(strongHost);
+        BOOL ready = topBar ? DKCompatTopBarHasGeometry(strongHost)
+                            : DKCompatBottomBarHasGeometry(strongHost);
+        if (ready || attempt + 1 >= sizeof(delays) / sizeof(delays[0])) {
+            objc_setAssociatedObject(strongHost, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else {
+            DKCompatRetryLayout(strongHost, key, topBar, attempt + 1);
+        }
+    });
+}
+
+static void DKCompatScheduleLayoutRetry(UIView *host, const void *key, BOOL topBar) {
+    if (!host || !host.window || objc_getAssociatedObject(host, key)) return;
+    objc_setAssociatedObject(host, key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    DKCompatRetryLayout(host, key, topBar, 0);
+}
+
 %group DKCompatGlassHooks
 %hook AWEFeedTopBarContainer
-- (void)layoutSubviews { %orig; DKCompatApplyTopBar((UIView *)self); }
-- (void)didMoveToWindow { %orig; if (((UIView *)self).window) DKCompatApplyTopBar((UIView *)self); }
+- (void)layoutSubviews { %orig; DKCompatApplyTopBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatTopRetryKey, YES); }
+- (void)didMoveToWindow { %orig; if (((UIView *)self).window) { DKCompatApplyTopBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatTopRetryKey, YES); } }
 %end
 %hook AWENormalModeTabBar
-- (void)layoutSubviews { %orig; DKCompatApplyBottomBar((UIView *)self); }
-- (void)didMoveToWindow { %orig; if (((UIView *)self).window) DKCompatApplyBottomBar((UIView *)self); }
+- (void)layoutSubviews { %orig; DKCompatApplyBottomBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatBottomRetryKey, NO); }
+- (void)didMoveToWindow { %orig; if (((UIView *)self).window) { DKCompatApplyBottomBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatBottomRetryKey, NO); } }
 %end
 %end
 

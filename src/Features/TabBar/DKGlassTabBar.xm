@@ -1385,6 +1385,7 @@ UIView *DKGlassTabBarCollapsedHitView(void) {
             DKTabBarPageImmersionSetNeedsUpdate();
             DKDoubleColumnImmersionSetNeedsUpdate();
             DKPlaybackOverlayRefresh();
+            if (!DKGlassOSAvailable()) DKCompatGlassRefreshBottomBar();
             AWENormalModeTabBar *bar = gDouyinBar;
             if (@available(iOS 26.0, *)) {
                 if (!bar) return;

@@ -14,8 +14,8 @@ static AWESettingItemModel *DKGlassTabBarSizeItem(NSString *key, NSString *title
 %ctor {
     DKSettingsRegister(DKKeyGlassTabBarCapsuleHeight, ^AWESettingItemModel *{
         return DKGlassTabBarSizeItem(DKKeyGlassTabBarCapsuleHeight, @"胶囊高度",
-            @"100% 为默认大小，胶囊按比例缩放。",
-            @"按比例缩放底栏胶囊，高度、长度与图标文字一起变化；胶囊底边离屏幕底边的距离不变。"
+            @"60%–200% 可调，100% 为默认大小；以拍摄圆盘为基准调整胶囊高度。",
+            @"按比例缩放底栏胶囊高度（60%–200%），以拍摄圆盘为基准并保持圆盘自身大小；可手动对齐胶囊与圆盘。"
             @"需开启「悬浮玻璃底栏」。");
     });
     DKSettingsRegister(DKKeyGlassTabBarCapsuleLength, ^AWESettingItemModel *{

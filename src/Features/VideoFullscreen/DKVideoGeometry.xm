@@ -6,6 +6,7 @@
 #import "DKPlaybackOverlay.h"
 #import "DKTabBarBackdrop.h"
 #import "DKTabBarPageImmersion.h"
+#import "DKGlassTabBar.h"
 #import "DKGlassGuard.h"
 #import "DKKeys.h"
 #import "DKSettings.h"
@@ -159,6 +160,7 @@ static CGRect DKAdjustFrame(UIView *view, CGRect frame) {
         return DKSettingsOnChange(item, ^{
             DKTabBarBackdropSetNeedsUpdate();
             DKTabBarPageImmersionSetNeedsUpdate();
+            DKGlassTabBarRefresh();
             DKDoubleColumnImmersionSetNeedsUpdate();
             DKPlaybackOverlayRefresh();
             DKProgressUnderlineRefresh();
