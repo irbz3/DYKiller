@@ -331,37 +331,11 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     }
 }
 
-static BOOL DKCompatTopBarHasGeometry(UIView *container) {
-    if (!container || !container.window) return NO;
-    UIView *control = DKCompatValue(container, @"segmentControlView");
-    UIView *scroll = DKCompatValue(control, @"multiTabSegmentedControlScollWrapperView");
-    UIView *left = DKCompatValue(container, @"leftContentView");
-    UIView *right = DKCompatValue(container, @"discoverEntranceContentView");
-    return (scroll && DKCompatHasVisibleVisualContent(scroll, container) &&
-            !CGRectIsEmpty(DKCompatFrameInContainer(scroll, container))) ||
-           (left && DKCompatHasVisibleVisualContent(left, container) &&
-            !CGRectIsEmpty(DKCompatFrameInContainer(left, container))) ||
-           (right && DKCompatHasVisibleVisualContent(right, container) &&
-            !CGRectIsEmpty(DKCompatFrameInContainer(right, container)));
-}
-
-static BOOL DKCompatBottomBarHasGeometry(UIView *bar) {
-    if (!bar || !bar.window) return NO;
-    NSArray *buttons = DKCompatObject(bar, @"tabBarButtons");
-    if (![buttons isKindOfClass:NSArray.class] || buttons.count == 0) return NO;
-    for (id candidate in buttons) {
-        if (![candidate isKindOfClass:UIView.class]) continue;
-        UIView *button = candidate;
-        if (button.superview && !CGRectIsEmpty(DKCompatFrameInContainer(button, bar))) return YES;
-    }
-    return NO;
-}
-
 static void DKCompatApplyTopBar(UIView *container);
 static void DKCompatApplyBottomBar(UIView *bar);
 
 static void DKCompatRetryLayout(UIView *host, const void *key, BOOL topBar, NSUInteger attempt) {
-    static const NSTimeInterval delays[] = { 0.08, 0.18, 0.35, 0.70, 1.20, 2.00, 3.00 };
+    static const NSTimeInterval delays[] = { 0.05, 0.12, 0.25, 0.50, 0.90 };
     if (!host || attempt >= sizeof(delays) / sizeof(delays[0])) {
         if (host) objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
@@ -371,11 +345,10 @@ static void DKCompatRetryLayout(UIView *host, const void *key, BOOL topBar, NSUI
                    dispatch_get_main_queue(), ^{
         UIView *strongHost = weakHost;
         if (!strongHost) return;
+        // Re-read geometry after each stage of Douyin's lazy view construction.
         if (topBar) DKCompatApplyTopBar(strongHost);
         else DKCompatApplyBottomBar(strongHost);
-        BOOL ready = topBar ? DKCompatTopBarHasGeometry(strongHost)
-                            : DKCompatBottomBarHasGeometry(strongHost);
-        if (ready || attempt + 1 >= sizeof(delays) / sizeof(delays[0])) {
+        if (attempt + 1 >= sizeof(delays) / sizeof(delays[0])) {
             objc_setAssociatedObject(strongHost, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         } else {
             DKCompatRetryLayout(strongHost, key, topBar, attempt + 1);
@@ -391,11 +364,11 @@ static void DKCompatScheduleLayoutRetry(UIView *host, const void *key, BOOL topB
 
 %group DKCompatGlassHooks
 %hook AWEFeedTopBarContainer
-- (void)layoutSubviews { %orig; DKCompatApplyTopBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatTopRetryKey, YES); }
+- (void)layoutSubviews { %orig; DKCompatApplyTopBar((UIView *)self); }
 - (void)didMoveToWindow { %orig; if (((UIView *)self).window) { DKCompatApplyTopBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatTopRetryKey, YES); } }
 %end
 %hook AWENormalModeTabBar
-- (void)layoutSubviews { %orig; DKCompatApplyBottomBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatBottomRetryKey, NO); }
+- (void)layoutSubviews { %orig; DKCompatApplyBottomBar((UIView *)self); }
 - (void)didMoveToWindow { %orig; if (((UIView *)self).window) { DKCompatApplyBottomBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatBottomRetryKey, NO); } }
 %end
 %end
