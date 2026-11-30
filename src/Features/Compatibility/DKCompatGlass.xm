@@ -169,9 +169,13 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             plusGlass = [[DKCompatGlassView alloc] initWithClear:clear];
             objc_setAssociatedObject(bar, &kDKCompatPlusKey, plusGlass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        if (plusGlass.superview != bar ||
-            [bar.subviews indexOfObjectIdenticalTo:plusGlass] > [bar.subviews indexOfObjectIdenticalTo:publishButton]) {
-            [bar insertSubview:plusGlass belowSubview:publishButton];
+        if (publishButton.superview == bar) {
+            if (plusGlass.superview != bar ||
+                [bar.subviews indexOfObjectIdenticalTo:plusGlass] > [bar.subviews indexOfObjectIdenticalTo:publishButton]) {
+                [bar insertSubview:plusGlass belowSubview:publishButton];
+            }
+        } else if (plusGlass.superview != bar) {
+            [bar insertSubview:plusGlass atIndex:MIN(1, bar.subviews.count)];
         }
         plusGlass.clear = clear;
         CGRect buttonFrame = [publishButton convertRect:publishButton.bounds toView:bar];
