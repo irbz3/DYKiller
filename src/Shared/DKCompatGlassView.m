@@ -61,7 +61,8 @@
 }
 
 - (void)applyAppearanceForTraits:(UITraitCollection *)traits {
-    BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UIUserInterfaceStyle style = self.adaptiveStyle != UIUserInterfaceStyleUnspecified ? self.adaptiveStyle : traits.userInterfaceStyle;
+    BOOL dark = style == UIUserInterfaceStyleDark;
     CGFloat washAlpha = _clear ? 0.018 : 0.045;
     UIColor *wash = dark ? [UIColor colorWithWhite:0.0 alpha:washAlpha]
                          : [UIColor colorWithWhite:1.0 alpha:washAlpha];
@@ -79,6 +80,12 @@
                                    : [UIColor colorWithWhite:1.0 alpha:0.58]).CGColor;
     _edgeLayer.path = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(self.bounds, 0.4, 0.4)
                                                  cornerRadius:MAX(0.0, self.layer.cornerRadius - 0.4)].CGPath;
+}
+
+- (void)setAdaptiveStyle:(UIUserInterfaceStyle)adaptiveStyle {
+    if (_adaptiveStyle == adaptiveStyle) return;
+    _adaptiveStyle = adaptiveStyle;
+    [self applyAppearanceForTraits:self.traitCollection];
 }
 
 - (void)setClear:(BOOL)clear {
