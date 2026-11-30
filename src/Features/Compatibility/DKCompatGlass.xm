@@ -97,7 +97,7 @@ static void DKCompatRemoveGlass(UIView *host, const void *key) {
     objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static void DKCompatSetCapsuleMask(DKCompatGlassView *glass, CGRect frame, CGRect disc, BOOL hasPlus) {
+static void DKCompatSetCapsuleMask(DKCompatGlassView *glass, CGRect frame, CGRect disc, BOOL hasPlus, NSArray<NSValue *> *excludedFrames) {
     if (!glass) return;
     CAShapeLayer *mask = objc_getAssociatedObject(glass, &kDKCompatBottomMaskKey);
     if (!hasPlus || CGRectIsEmpty(disc)) {
@@ -110,8 +110,18 @@ static void DKCompatSetCapsuleMask(DKCompatGlassView *glass, CGRect frame, CGRec
     }
     UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:glass.bounds
                                                     cornerRadius:glass.layer.cornerRadius];
-    CGRect hole = CGRectOffset(disc, -CGRectGetMinX(frame), -CGRectGetMinY(frame));
-    [path appendPath:[UIBezierPath bezierPathWithOvalInRect:hole]];
+    if (hasPlus && !CGRectIsEmpty(disc)) {
+        CGRect hole = CGRectOffset(disc, -CGRectGetMinX(frame), -CGRectGetMinY(frame));
+        [path appendPath:[UIBezierPath bezierPathWithOvalInRect:hole]];
+    }
+    for (NSValue *value in excludedFrames) {
+        CGRect itemFrame = value.CGRectValue;
+        CGRect hole = CGRectOffset(itemFrame, -CGRectGetMinX(frame), -CGRectGetMinY(frame));
+        hole = CGRectInset(hole, -1.5, -1.5);
+        if (CGRectIntersectsRect(hole, glass.bounds)) {
+            [path appendPath:[UIBezierPath bezierPathWithRoundedRect:hole cornerRadius:MIN(12.0, CGRectGetHeight(hole) / 2.0)]];
+        }
+    }
     mask.frame = glass.bounds;
     mask.fillRule = kCAFillRuleEvenOdd;
     mask.fillColor = UIColor.blackColor.CGColor;
@@ -206,6 +216,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     if (![buttons isKindOfClass:NSArray.class]) return;
 
     NSMutableArray<NSValue *> *visibleFrames = [NSMutableArray array];
+    NSMutableArray<NSValue *> *excludedFrames = [NSMutableArray array];
     UIView *publishButton = nil;
     for (id candidate in buttons) {
         if (![candidate isKindOfClass:UIView.class]) continue;
@@ -216,8 +227,11 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             if (DKCompatHasVisibleVisualContent(button, bar)) publishButton = button;
             continue;
         }
-        if (!DKCompatHasVisibleVisualContent(button, bar)) continue;
         CGRect itemFrame = DKCompatFrameInContainer(button, bar);
+        if (!DKCompatHasVisibleVisualContent(button, bar)) {
+            if (!CGRectIsEmpty(itemFrame)) [excludedFrames addObject:[NSValue valueWithCGRect:itemFrame]];
+            continue;
+        }
         if (!CGRectIsEmpty(itemFrame)) [visibleFrames addObject:[NSValue valueWithCGRect:itemFrame]];
     }
 
@@ -313,7 +327,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         glass.clear = clear;
         DKCompatUpdateGeometry(glass, frame, h / 2.0);
         glass.layer.masksToBounds = YES;
-        DKCompatSetCapsuleMask(glass, frame, disc, hasPlus);
+        DKCompatSetCapsuleMask(glass, frame, disc, hasPlus, excludedFrames);
     }
 }
 
@@ -347,7 +361,7 @@ static void DKCompatApplyTopBar(UIView *container);
 static void DKCompatApplyBottomBar(UIView *bar);
 
 static void DKCompatRetryLayout(UIView *host, const void *key, BOOL topBar, NSUInteger attempt) {
-    static const NSTimeInterval delays[] = { 0.08, 0.18, 0.35, 0.70, 1.20 };
+    static const NSTimeInterval delays[] = { 0.08, 0.18, 0.35, 0.70, 1.20, 2.00, 3.00 };
     if (!host || attempt >= sizeof(delays) / sizeof(delays[0])) {
         if (host) objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
