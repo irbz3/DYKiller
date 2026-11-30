@@ -211,9 +211,17 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     }
 
     CGRect bounds = bar.bounds;
-    if (CGRectIsEmpty(bounds)) return;
+    if (CGRectIsEmpty(bounds)) {
+        DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
+        DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
+        return;
+    }
     NSArray *buttons = DKCompatObject(bar, @"tabBarButtons");
-    if (![buttons isKindOfClass:NSArray.class]) return;
+    if (![buttons isKindOfClass:NSArray.class]) {
+        DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
+        DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
+        return;
+    }
 
     NSMutableArray<NSValue *> *visibleFrames = [NSMutableArray array];
     NSMutableArray<NSValue *> *excludedFrames = [NSMutableArray array];
