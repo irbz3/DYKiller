@@ -11,11 +11,17 @@ static char kDKCompatTopLeftKey;
 static char kDKCompatTopRightKey;
 static char kDKCompatBottomKey;
 static char kDKCompatPlusKey;
+static __weak UIView *gDKCompatBottomBar;
+
+static id DKCompatObject(id object, NSString *key) {
+    if (!object || !key.length) return nil;
+    @try { return [object valueForKey:key]; }
+    @catch (__unused NSException *e) { return nil; }
+}
 
 static UIView *DKCompatValue(UIView *view, NSString *key) {
-    if (!view || !key.length) return nil;
-    @try { id value = [view valueForKey:key]; return [value isKindOfClass:UIView.class] ? value : nil; }
-    @catch (__unused NSException *e) { return nil; }
+    id value = DKCompatObject(view, key);
+    return [value isKindOfClass:UIView.class] ? value : nil;
 }
 
 static void DKCompatUpdateGeometry(DKCompatGlassView *glass, CGRect frame, CGFloat radius) {
@@ -110,6 +116,7 @@ static void DKCompatApplyTopBar(UIView *container) {
 
 static void DKCompatApplyBottomBar(UIView *bar) {
     if (@available(iOS 26.0, *)) return;
+    gDKCompatBottomBar = bar;
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBar];
     DKCompatGlassView *glass = objc_getAssociatedObject(bar, &kDKCompatBottomKey);
     DKCompatGlassView *plusGlass = objc_getAssociatedObject(bar, &kDKCompatPlusKey);
@@ -147,12 +154,12 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     glass.layer.masksToBounds = YES;
 
     // The center publish button gets its own independently adjustable glass disc.
-    NSArray *buttons = DKCompatValue(bar, @"tabBarButtons");
+    NSArray *buttons = DKCompatObject(bar, @"tabBarButtons");
     UIView *publishButton = nil;
     for (id candidate in buttons) {
-        if ([DKCompatValue(candidate, @"type") respondsToSelector:@selector(longLongValue)]
-            && [DKCompatValue(candidate, @"type") longLongValue] == 2
-            && [candidate isKindOfClass:UIView.class]) {
+        id type = DKCompatObject(candidate, @"type");
+        if ([type respondsToSelector:@selector(longLongValue)]
+            && [type longLongValue] == 2 && [candidate isKindOfClass:UIView.class]) {
             publishButton = candidate;
             break;
         }
@@ -207,4 +214,12 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             %init(DKCompatGlassHooks);
         }
     }
+}
+
+// Called by the shared settings callback so iOS 18 sliders update immediately.
+void DKCompatGlassRefreshBottomBar(void) {
+    UIView *bar = gDKCompatBottomBar;
+    if (!bar) return;
+    [bar setNeedsLayout];
+    [bar layoutIfNeeded];
 }
