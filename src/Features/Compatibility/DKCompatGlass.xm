@@ -133,6 +133,43 @@ static CGRect DKCompatFrameInContainer(UIView *view, UIView *container) {
     return [view convertRect:view.bounds toView:container];
 }
 
+// Douyin changes tab-title ink polarity with the video/page background. Use that live
+// foreground color as a practical contrast signal on iOS 18, where UIKit has no public
+// API for reading the pixels behind a UIVisualEffectView.
+static void DKCompatCollectLabelInk(UIView *view, NSUInteger *lightCount, NSUInteger *darkCount) {
+    if (!view || view.hidden || view.alpha < 0.15) return;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *label = (UILabel *)view;
+        if (label.text.length > 0) {
+            UIColor *color = [label.textColor resolvedColorWithTraitCollection:label.traitCollection];
+            CGFloat r = 0.0, g = 0.0, b = 0.0, a = 0.0, white = 0.0;
+            BOOL valid = [color getRed:&r green:&g blue:&b alpha:&a];
+            if (!valid && [color getWhite:&white alpha:&a]) r = g = b = white, valid = YES;
+            if (valid && a >= 0.45) {
+                CGFloat luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                if (luminance >= 0.55) (*lightCount)++;
+                else (*darkCount)++;
+            }
+        }
+    }
+    for (UIView *child in view.subviews) DKCompatCollectLabelInk(child, lightCount, darkCount);
+}
+
+static UIUserInterfaceStyle DKCompatAdaptiveStyleForTabButtons(NSArray *buttons, UIView *bar) {
+    NSUInteger lightInk = 0, darkInk = 0;
+    for (id candidate in buttons) {
+        if (![candidate isKindOfClass:UIView.class]) continue;
+        UIView *button = candidate;
+        NSInteger type = [DKCompatObject(candidate, @"type") respondsToSelector:@selector(integerValue)]
+            ? [DKCompatObject(candidate, @"type") integerValue] : -1;
+        if (type == 2 || !DKCompatHasVisibleVisualContent(button, bar)) continue;
+        DKCompatCollectLabelInk(button, &lightInk, &darkInk);
+    }
+    if (lightInk == 0 && darkInk == 0) return UIUserInterfaceStyleUnspecified;
+    // Light labels imply a dark underlying page; dark labels imply a light page.
+    return lightInk > darkInk ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+}
+
 static void DKCompatApplyTopBar(UIView *container) {
     if (@available(iOS 26.0, *)) return;
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyTopBarGlass];
@@ -246,6 +283,8 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         glass = nil;
     }
 
+    UIUserInterfaceStyle adaptiveStyle = DKCompatAdaptiveStyleForTabButtons(buttons, bar);
+
     BOOL hasPlus = publishButton != nil;
     CGRect buttonFrame = hasPlus ? DKCompatFrameInContainer(publishButton, bar) : CGRectZero;
     if (hasPlus && CGRectIsEmpty(buttonFrame)) {
@@ -278,6 +317,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         }
         BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
         plusGlass.clear = clear;
+        plusGlass.adaptiveStyle = adaptiveStyle;
         if (plusGlass.superview != bar) {
             if (glass && glass.superview == bar) [bar insertSubview:plusGlass aboveSubview:glass];
             else [bar insertSubview:plusGlass atIndex:MIN(1, bar.subviews.count)];
@@ -330,6 +370,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         }
         BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];
         glass.clear = clear;
+        glass.adaptiveStyle = adaptiveStyle;
         DKCompatUpdateGeometry(glass, frame, h / 2.0);
         glass.layer.masksToBounds = YES;
         DKCompatSetCapsuleMask(glass, frame, disc, hasPlus, excludedFrames);
