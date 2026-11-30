@@ -145,7 +145,10 @@ static BOOL DKGlassTabBarEnabled(void) {
 }
 
 BOOL DKGlassTabBarActive(void) {
-    return DKGlassTabBarEnabled();
+    if (DKGlassTabBarEnabled()) return YES;
+    // iOS 14–25 uses DKCompatGlass; keep shared backdrop/immersion decisions in sync.
+    return !DKGlassOSAvailable() && DKGlassHasCompatRenderer(DKKeyGlassTabBar)
+        && DKPrefBool(DKKeyGlassTabBar);
 }
 
 static BOOL DKGlassTabBarUsesClear(void) {
@@ -1246,8 +1249,13 @@ static void DKGlassUpdate(AWENormalModeTabBar *douyinBar) API_AVAILABLE(ios(26.0
 
 void DKGlassTabBarRefresh(void) {
     AWENormalModeTabBar *bar = gDouyinBar;
-    if (!bar) return;
-    if (@available(iOS 26.0, *)) DKGlassUpdate(bar);
+    if (@available(iOS 26.0, *)) {
+        if (bar) DKGlassUpdate(bar);
+    } else if (bar) {
+        // Re-run the iOS 18 compatibility renderer immediately after slider changes.
+        [bar setNeedsLayout];
+        [bar layoutIfNeeded];
+    }
 }
 
 #pragma mark - 动态收缩
