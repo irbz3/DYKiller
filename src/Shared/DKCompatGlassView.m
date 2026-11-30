@@ -35,7 +35,12 @@
     _tintView = [[UIView alloc] initWithFrame:self.bounds];
     _tintView.userInteractionEnabled = NO;
     _tintView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _tintView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:clear ? 0.004 : 0.025];
+    _tintView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        CGFloat alpha = clear ? 0.004 : 0.025;
+        return dark ? [UIColor colorWithWhite:0.0 alpha:alpha]
+                    : [UIColor colorWithWhite:1.0 alpha:alpha];
+    }];
     [self addSubview:_tintView];
     return self;
 }
@@ -49,7 +54,12 @@
     // Reduce the visual density of the ultra-thin clear material so video detail
     // remains visible through the fallback renderer on iOS 18–25.
     _blurView.alpha = clear ? 0.48 : 0.88;
-    _tintView.backgroundColor = [UIColor colorWithWhite:1.0 alpha:clear ? 0.004 : 0.025];
+    _tintView.backgroundColor = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+        BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+        CGFloat alpha = clear ? 0.004 : 0.025;
+        return dark ? [UIColor colorWithWhite:0.0 alpha:alpha]
+                    : [UIColor colorWithWhite:1.0 alpha:alpha];
+    }];
 }
 
 - (void)layoutSubviews {

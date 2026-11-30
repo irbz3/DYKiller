@@ -4,7 +4,6 @@
 #import "DKGlassGuard.h"
 #import "DKKeys.h"
 #import "DKAdjustRange.h"
-#import "DKVideoFullscreen.h"
 #import <objc/runtime.h>
 
 static char kDKCompatTopCenterKey;
@@ -202,9 +201,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBar];
     DKCompatGlassView *glass = objc_getAssociatedObject(bar, &kDKCompatBottomKey);
     DKCompatGlassView *plusGlass = objc_getAssociatedObject(bar, &kDKCompatPlusKey);
-    if (!enabled || DKVideoFullscreenOn()) {
-        // Video-fullscreen mode requires a transparent native tab bar; keep its buttons,
-        // but temporarily remove both compatibility glass backplates.
+    if (!enabled) {
         DKCompatRemoveGlass(bar, &kDKCompatBottomKey);
         DKCompatRemoveGlass(bar, &kDKCompatPlusKey);
         return;
