@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: integration/ios18-liquid-glass
           fetch-depth: 0
 
       - name: Resolve DYKiller version
