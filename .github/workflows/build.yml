@@ -1,4 +1,5 @@
 name: build DYKiller packages
+# Isolated validation build for the iOS 18 glass compatibility patch.
 
 on:
   push:
