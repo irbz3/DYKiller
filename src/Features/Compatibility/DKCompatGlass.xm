@@ -100,7 +100,7 @@ static void DKCompatRemoveGlass(UIView *host, const void *key) {
 static void DKCompatSetCapsuleMask(DKCompatGlassView *glass, CGRect frame, CGRect disc, BOOL hasPlus, NSArray<NSValue *> *excludedFrames) {
     if (!glass) return;
     CAShapeLayer *mask = objc_getAssociatedObject(glass, &kDKCompatBottomMaskKey);
-    if (!hasPlus || CGRectIsEmpty(disc)) {
+    if ((!hasPlus || CGRectIsEmpty(disc)) && excludedFrames.count == 0) {
         if (glass.layer.mask == mask) glass.layer.mask = nil;
         return;
     }
