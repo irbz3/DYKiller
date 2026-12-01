@@ -436,7 +436,10 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         }
     }
 
-    BOOL plusVisible = publishButton && DKCompatHasVisibleVisualContent(publishButton, bar);
+    // Keep the publish-button lobe in the glass silhouette while its child icon/text is
+    // temporarily hidden or faded by Douyin. Descendant-content visibility is not
+    // a stable geometry signal and caused the outer edge to lose/rebuild the disc.
+    BOOL plusVisible = publishButton && !publishButton.hidden && hasAnchor;
     UIUserInterfaceStyle adaptiveStyle = DKCompatAdaptiveStyleForTabButtons(buttons, bar);
     CGFloat hScale = MAX(0.60, MIN(2.0, DKAdjustValue(DKKeyGlassTabBarCapsuleHeight) / 100.0));
     CGFloat plusScale = MAX(0.60, MIN(1.25, DKAdjustValue(DKKeyGlassTabBarPlusSize) / 100.0));
