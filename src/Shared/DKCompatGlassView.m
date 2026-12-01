@@ -76,51 +76,24 @@
 }
 
 - (void)animateMaterialIn {
-    // Animate the complete glass surface, not only its internal tint layer.
-    // Reversing an exit keeps the current alpha to avoid a visible jump.
-    if (_materialVisible || _materialTransitioningIn) return;
-    BOOL reversingExit = _materialTransitioningOut;
+    // Version 54 glass appears immediately; no alpha or blur animator.
     _transitionGeneration++;
-    NSUInteger generation = _transitionGeneration;
     _materialTransitioningOut = NO;
-    [_materialAnimator stopAnimation:YES];
-    if (!reversingExit) self.alpha = 0.0;
-    _materialTransitioningIn = YES;
-    if (_clear) _blurView.effect = nil;
-
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.28
-        curve:UIViewAnimationCurveEaseInOut animations:^{
-            self.alpha = 1.0;
-            if (!self->_clear) self->_blurView.effect = [self blurEffectForMode];
-        }];
-    [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
-        if (self->_transitionGeneration != generation) return;
-        self->_materialTransitioningIn = NO;
-        self->_materialVisible = YES;
-    }];
-    [_materialAnimator startAnimation];
+    _materialTransitioningIn = NO;
+    self.alpha = 1.0;
+    _blurView.effect = _clear ? nil : [self blurEffectForMode];
+    _materialVisible = YES;
 }
 
 - (void)animateMaterialOutWithCompletion:(void (^)(void))completion {
-    if (_materialTransitioningOut) return;
+    // Version 54 glass is removed immediately; no fade-out animation.
     _transitionGeneration++;
-    NSUInteger generation = _transitionGeneration;
     _materialTransitioningIn = NO;
-    _materialTransitioningOut = YES;
-    [_materialAnimator stopAnimation:YES];
-
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.24
-        curve:UIViewAnimationCurveEaseInOut animations:^{
-            self.alpha = 0.0;
-            if (!self->_clear) self->_blurView.effect = nil;
-        }];
-    [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
-        if (self->_transitionGeneration != generation) return;
-        self->_materialTransitioningOut = NO;
-        self->_materialVisible = NO;
-        if (completion) completion();
-    }];
-    [_materialAnimator startAnimation];
+    _materialTransitioningOut = NO;
+    self.alpha = 0.0;
+    if (!_clear) _blurView.effect = nil;
+    _materialVisible = NO;
+    if (completion) completion();
 }
 
 - (void)updateModeLayers {
@@ -178,7 +151,6 @@
     _materialVisible = NO;
     _materialTransitioningIn = NO;
     _materialTransitioningOut = NO;
-    [_materialAnimator stopAnimation:YES];
     [_tintView.layer removeAnimationForKey:@"dk.clear.appear"];
     [_tintView.layer removeAnimationForKey:@"dk.clear.disappear"];
     _blurView.effect = nil;
