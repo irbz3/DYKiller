@@ -464,14 +464,17 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     }
 
     CGFloat widthScale = MAX(0.70, MIN(2.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
-    // Derive the capsule's left and right edges from the OUTER tab-button frames.
-    // The old code centered the whole capsule on the publish button, which made
-    // the side gaps unequal whenever the publish button was not exactly midway
-    // between the first and last tab slots.
+    // The mask must never be narrower than the real outer tab-button span.
+    // Previously the fixed bounds.width - 16 cap could cut off edge buttons
+    // even though minX/maxX had already been measured from their actual frames.
     CGFloat slotSpan = MAX(0.0, maxX - minX);
-    CGFloat rawWidth = slotSpan + 24.0; // 12pt clearance beyond each outer button edge.
-    CGFloat w = MIN(MAX(52.0, CGRectGetWidth(bounds) - 16.0), MAX(52.0, rawWidth * widthScale));
+    CGFloat rawWidth = slotSpan + 24.0; // 12pt preferred clearance beyond each outer button edge.
+    CGFloat requestedWidth = MAX(slotSpan, rawWidth * widthScale);
+    CGFloat w = MIN(CGRectGetWidth(bounds), MAX(52.0, requestedWidth));
+    // Keep the measured button span inside the capsule while clamping only the
+    // optional outer clearance to the available bar bounds.
     CGFloat centerX = (minX + maxX) * 0.5;
+    centerX = MIN(MAX(centerX, w * 0.5), CGRectGetWidth(bounds) - w * 0.5);
 
     // The plus-button coordinate is the sole vertical reference, whether the plus
     // icon is shown or hidden. Never switch to a newly calculated fallback position.
