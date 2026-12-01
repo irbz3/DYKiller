@@ -15,6 +15,7 @@ static char kDKCompatBottomMaskKey;
 static char kDKCompatPlusAnchorKey;
 static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
+static char kDKCompatGlassRemovalKey;
 static __weak UIView *gDKCompatBottomBar;
 
 static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host);
@@ -45,6 +46,11 @@ static DKCompatGlassView *DKCompatGlass(UIView *host, const void *key, CGRect fr
         glass = [[DKCompatGlassView alloc] initWithClear:clear];
         objc_setAssociatedObject(host, key, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [host insertSubview:glass atIndex:0];
+        [glass animateMaterialIn];
+    } else if (objc_getAssociatedObject(glass, &kDKCompatGlassRemovalKey)) {
+        // Reuse the same material if the control reappears during its exit
+        // transition. This prevents two overlapping UIVisualEffectViews.
+        objc_setAssociatedObject(glass, &kDKCompatGlassRemovalKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [glass animateMaterialIn];
     }
     glass.clear = clear;
@@ -90,11 +96,15 @@ static BOOL DKCompatHasVisibleVisualContent(UIView *view, UIView *host) {
 static void DKCompatRemoveGlass(UIView *host, const void *key) {
     if (!host) return;
     DKCompatGlassView *glass = objc_getAssociatedObject(host, key);
-    if (!glass) return;
-    // Animate the effect itself, not UIView.alpha: UIVisualEffectView and its
-    // ancestors remain fully opaque as recommended by UIKit.
-    objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!glass || objc_getAssociatedObject(glass, &kDKCompatGlassRemovalKey)) return;
+    // Animate the effect itself, not UIView.alpha. Keep the association until
+    // completion so a control that reappears mid-transition can reuse this view.
+    objc_setAssociatedObject(glass, &kDKCompatGlassRemovalKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [glass animateMaterialOutWithCompletion:^{
+        if (objc_getAssociatedObject(host, key) != glass ||
+            !objc_getAssociatedObject(glass, &kDKCompatGlassRemovalKey)) return;
+        objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(glass, &kDKCompatGlassRemovalKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [glass removeFromSuperview];
     }];
 }
