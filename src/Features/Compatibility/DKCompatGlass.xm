@@ -470,7 +470,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         return;
     }
 
-    CGFloat widthScale = MAX(0.70, MIN(1.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
+    CGFloat widthScale = MAX(0.70, MIN(2.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
     CGFloat rawWidth = MAX(0.0, maxX - minX) + 24.0;
     CGFloat w = MIN(MAX(52.0, CGRectGetWidth(bounds) - 16.0), MAX(52.0, rawWidth * widthScale));
     // Anchor the complete bottom-glass assembly to the captured publish-button
