@@ -65,8 +65,10 @@
 }
 
 - (UIBlurEffect *)blurEffectForMode {
-    // Frosted mode is the actual native iOS live backdrop blur.
-    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+    // ThickMaterial is the native live UIKit blur, not a tinted translucent overlay.
+    // It gives the Frosted preset enough diffusion to visibly soften video and text
+    // behind the dock while retaining Apple's system material behavior.
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial];
 }
 
 - (void)animateMaterialIn {
@@ -82,7 +84,7 @@
         return;
     }
     _blurView.effect = nil;
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.28
+    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.30
         curve:UIViewAnimationCurveEaseInOut animations:^{
             self->_blurView.effect = [self blurEffectForMode];
         }];
@@ -101,7 +103,7 @@
         if (completion) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.19 * NSEC_PER_SEC)), dispatch_get_main_queue(), completion);
         return;
     }
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.22
+    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.24
         curve:UIViewAnimationCurveEaseInOut animations:^{
             self->_blurView.effect = nil;
         }];
@@ -115,10 +117,11 @@
         (_adaptiveStyle == UIUserInterfaceStyleUnspecified && traits.userInterfaceStyle == UIUserInterfaceStyleDark);
 
     if (!_clear) {
-        // Native Frosted: no custom outline, no specular stroke, no extra glass sheet.
+        // Frosted is the native iOS material only: no outline and no glass-sheen
+        // overlay. Keep only a very light charcoal bias so the actual blur remains visible.
         _tintGradient.colors = @[
-            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.22 : 0.30)].CGColor,
-            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.30 : 0.38)].CGColor
+            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.07 : 0.10)].CGColor,
+            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.11 : 0.14)].CGColor
         ];
         _sheenGradient.hidden = YES;
         _innerRim.hidden = YES;
