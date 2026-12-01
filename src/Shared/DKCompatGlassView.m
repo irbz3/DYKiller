@@ -91,7 +91,7 @@
         _innerRim.hidden = YES;
         self.layer.borderWidth = 0.0;
     } else {
-        // Clear mode has no UIVisualEffectView blur or artificial highlight layer.
+        // Clear mode has no UIVisualEffectView blur or artificial highlight layer; keep it static.
         // Keep the author's dark translucent base and restrained glass rim.
         _tintGradient.colors = @[
             (id)[UIColor colorWithWhite:0.015 alpha:(dark ? 0.16 : 0.12)].CGColor,
