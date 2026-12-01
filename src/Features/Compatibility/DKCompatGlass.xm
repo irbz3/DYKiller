@@ -120,8 +120,7 @@ static void DKCompatRemoveGlass(UIView *host, const void *key) {
     if (!host) return;
     DKCompatGlassView *glass = objc_getAssociatedObject(host, key);
     if (!glass || objc_getAssociatedObject(glass, &kDKCompatGlassRemovalKey)) return;
-    // Animate the effect itself, not UIView.alpha. Keep the association until
-    // completion so a control that reappears mid-transition can reuse this view.
+    // Hide the material immediately; the view is removed without a fade.
     objc_setAssociatedObject(glass, &kDKCompatGlassRemovalKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [glass animateMaterialOutWithCompletion:^{
         if (objc_getAssociatedObject(host, key) != glass ||
@@ -311,20 +310,10 @@ static void DKCompatApplyTopBar(UIView *container) {
                         pill.layer.borderColor = [UIColor colorWithWhite:(dark ? 1.0 : 0.0)
                                                                      alpha:(dark ? 0.20 : 0.12)].CGColor;
                         CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
-                        if (pill.alpha < 0.01) {
-                            pill.frame = target;
-                            pill.layer.cornerRadius = targetRadius;
-                            [UIView animateWithDuration:0.20 animations:^{ pill.alpha = 1.0; }];
-                        } else if (!CGRectEqualToRect(pill.frame, target) ||
-                                   fabs(pill.layer.cornerRadius - targetRadius) > 0.25) {
-                            [UIView animateWithDuration:0.32 delay:0.0
-                                usingSpringWithDamping:0.86 initialSpringVelocity:0.0
-                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                                animations:^{
-                                    pill.frame = target;
-                                    pill.layer.cornerRadius = targetRadius;
-                                } completion:nil];
-                        }
+                        // Static indicator: track the selected segment without animation.
+                        pill.frame = target;
+                        pill.layer.cornerRadius = targetRadius;
+                        pill.alpha = 1.0;
                     }
                 }
             }
@@ -520,7 +509,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     DKCompatUpdateGeometry(glass, surfaceFrame, h / 2.0);
     glass.layer.masksToBounds = YES;
     DKCompatSetBottomShapeMask(glass, surfaceFrame, capsuleFrame, disc, plusVisible);
-    // One persistent spring-animated selected-tab capsule.
+    // One persistent static selected-tab capsule.
     UIView *pill = objc_getAssociatedObject(glass, &kDKCompatSelectionPillKey);
     if (!pill) {
         pill = [[UIView alloc] initWithFrame:CGRectZero];
@@ -552,20 +541,10 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             pill.layer.borderColor = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
                                                          alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.20 : 0.12)].CGColor;
             CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
-            if (pill.alpha < 0.01) {
-                pill.frame = target;
-                pill.layer.cornerRadius = targetRadius;
-                [UIView animateWithDuration:0.20 animations:^{ pill.alpha = 1.0; }];
-            } else if (!CGRectEqualToRect(pill.frame, target) ||
-                       fabs(pill.layer.cornerRadius - targetRadius) > 0.25) {
-                [UIView animateWithDuration:0.34 delay:0.0
-                    usingSpringWithDamping:0.84 initialSpringVelocity:0.0
-                    options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                    animations:^{
-                        pill.frame = target;
-                        pill.layer.cornerRadius = targetRadius;
-                    } completion:nil];
-            }
+            // Static indicator: track the selected tab without animation.
+            pill.frame = target;
+            pill.layer.cornerRadius = targetRadius;
+            pill.alpha = 1.0;
         }
     }
 }
