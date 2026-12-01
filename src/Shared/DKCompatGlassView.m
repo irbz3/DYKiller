@@ -27,6 +27,8 @@
     // Apple explicitly recommends keeping UIVisualEffectView and its ancestors at alpha 1.
     _blurView.alpha = 1.0;
     [self addSubview:_blurView];
+    self.layer.borderWidth = 0.7;
+    [self updateEdgeContourForTraits:self.traitCollection];
 
     // One live UIKit material view only. Do not stack tint, sheen, or edge
     // overlays above UIVisualEffectView: they can animate on separate timelines.
@@ -40,7 +42,7 @@
     // appearance. Clear = Apple's ultra-thin material so the video/image remains visible.
     // Both modes are live UIVisualEffectView materials; neither uses a screenshot blur.
     UIBlurEffectStyle style = _clear ? UIBlurEffectStyleSystemUltraThinMaterial
-                                    : UIBlurEffectStyleSystemThickMaterial;
+                                    : UIBlurEffectStyleSystemMaterial;
     return [UIBlurEffect effectWithStyle:style];
 }
 
@@ -49,9 +51,17 @@
     // SystemUltraThinMaterial; Frosted is SystemThickMaterial.
 }
 
+- (void)updateEdgeContourForTraits:(UITraitCollection *)traits {
+    // Keep the edge contour on this container's backing CALayer, not a separate overlay.
+    BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UIColor *edge = [UIColor colorWithWhite:1.0 alpha:(dark ? 0.34 : 0.62)];
+    self.layer.borderColor = edge.CGColor;
+    self.layer.borderWidth = 0.7;
+}
+
 - (void)applyAppearanceForTraits:(UITraitCollection *)traits {
-    // UIKit's adaptive materials handle light/dark appearance and backdrop sampling.
-    // No separate tint/sheen/edge layer is allowed to animate independently.
+    // UIKit's adaptive material handles live backdrop sampling and appearance adaptation.
+    [self updateEdgeContourForTraits:traits];
 }
 
 - (void)setAdaptiveStyle:(UIUserInterfaceStyle)adaptiveStyle {
