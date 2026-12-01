@@ -924,8 +924,9 @@ static CGFloat DKGlassCapsuleWidth(NSUInteger count, NSUInteger reference, CGFlo
     if (count <= 1 || reference <= 1) return single;
 
     CGFloat available = barWidth - gMetrics.height - kDKPlusKeyGap - 2.0 * gMetrics.inset;
-    CGFloat referenceWidth = MIN(available, single + (reference - 1) * naturalPitch) * length;
-    CGFloat pitch = MIN(MAX((referenceWidth - single) / (reference - 1), 0.0), naturalPitch);
+    CGFloat naturalWidth = single + (reference - 1) * naturalPitch;
+    CGFloat referenceWidth = MIN(available, naturalWidth * length);
+    CGFloat pitch = MAX((referenceWidth - single) / (reference - 1), 0.0);
     return single + (count - 1) * pitch;
 }
 
