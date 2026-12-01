@@ -622,20 +622,49 @@ static UIView *DKCompatFindAncestorNamed(UIView *view, NSString *className) {
 
 %group DKCompatGlassHooks
 
-// Re-read selection after Douyin dispatches a tab action. The container often does
-// not relayout on a tap, so relying on layoutSubviews leaves the indicator behind.
+// Resolve the real host from the hit-tested view. Douyin's navigation items can
+// be driven by gesture recognizers/custom views rather than UIControl actions.
+static void DKCompatRefreshBarsFromHitView(UIView *hitView) {
+    if (!hitView) return;
+    UIView *top = DKCompatFindAncestorNamed(hitView, @"AWEFeedTopBarContainer");
+    UIView *bottom = DKCompatFindAncestorNamed(hitView, @"AWENormalModeTabBar");
+    if (top) DKCompatApplyTopBar(top);
+    if (bottom) DKCompatApplyBottomBar(bottom);
+}
+
+static void DKCompatScheduleBarsRefresh(UIView *hitView) {
+    __weak UIView *weakHitView = hitView;
+    // Let Douyin finish updating its selected/status properties first. Two passes
+    // cover both synchronous and deferred page/tab state changes.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.04 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        DKCompatRefreshBarsFromHitView(weakHitView);
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.16 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        DKCompatRefreshBarsFromHitView(weakHitView);
+    });
+}
+
+// Keep this narrow to the actual touch target; no global UIView layout swizzling.
+%hook UIApplication
+- (void)sendEvent:(UIEvent *)event {
+    %orig;
+    NSSet<UITouch *> *touches = event.allTouches;
+    for (UITouch *touch in touches) {
+        if (touch.phase == UITouchPhaseEnded) {
+            UIView *hitView = touch.view;
+            if (hitView) DKCompatScheduleBarsRefresh(hitView);
+        }
+    }
+}
+%end
+
+// Retain UIControl coverage for controls that dispatch actions without a normal touch.
 %hook UIControl
 - (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
     %orig;
-    __weak UIView *weakControl = (UIView *)self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIView *control = weakControl;
-        if (!control) return;
-        UIView *top = DKCompatFindAncestorNamed(control, @"AWEFeedTopBarContainer");
-        if (top) DKCompatApplyTopBar(top);
-        UIView *bottom = DKCompatFindAncestorNamed(control, @"AWENormalModeTabBar");
-        if (bottom) DKCompatApplyBottomBar(bottom);
-    });
+    DKCompatScheduleBarsRefresh((UIView *)self);
 }
 %end
 
