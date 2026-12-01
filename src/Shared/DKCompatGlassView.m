@@ -1,4 +1,4 @@
-// DKCompatGlassView.m — distinct native frosted and clear smoked-glass renderers.
+// DKCompatGlassView.m — static iOS 18 frosted and clear smoked-glass renderers.
 #import "DKCompatGlassView.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -6,13 +6,7 @@
     UIVisualEffectView *_blurView;
     UIView *_tintView;
     CAGradientLayer *_tintGradient;
-    CAGradientLayer *_sheenGradient;
     CAShapeLayer *_innerRim;
-    UIViewPropertyAnimator *_materialAnimator;
-    BOOL _materialVisible;
-    BOOL _materialTransitioningIn;
-    BOOL _materialTransitioningOut;
-    NSUInteger _transitionGeneration;
 }
 
 - (instancetype)initWithClear:(BOOL)clear {
@@ -51,12 +45,6 @@
     _tintGradient.endPoint = CGPointMake(0.5, 1.0);
     [_tintView.layer addSublayer:_tintGradient];
 
-    _sheenGradient = [CAGradientLayer layer];
-    _sheenGradient.startPoint = CGPointMake(0.5, 0.0);
-    _sheenGradient.endPoint = CGPointMake(0.5, 1.0);
-    _sheenGradient.locations = @[@0.0, @0.35, @1.0];
-    [self.layer addSublayer:_sheenGradient];
-
     _innerRim = [CAShapeLayer layer];
     _innerRim.fillColor = UIColor.clearColor.CGColor;
     _innerRim.lineWidth = 0.7;
@@ -76,51 +64,16 @@
 }
 
 - (void)animateMaterialIn {
-    // Animate the complete glass surface, not only its internal tint layer.
-    // Reversing an exit keeps the current alpha to avoid a visible jump.
-    if (_materialVisible || _materialTransitioningIn) return;
-    BOOL reversingExit = _materialTransitioningOut;
-    _transitionGeneration++;
-    NSUInteger generation = _transitionGeneration;
-    _materialTransitioningOut = NO;
-    [_materialAnimator stopAnimation:YES];
-    if (!reversingExit) self.alpha = 0.0;
-    _materialTransitioningIn = YES;
-    if (_clear) _blurView.effect = nil;
-
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.28
-        curve:UIViewAnimationCurveEaseInOut animations:^{
-            self.alpha = 1.0;
-            if (!self->_clear) self->_blurView.effect = [self blurEffectForMode];
-        }];
-    [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
-        if (self->_transitionGeneration != generation) return;
-        self->_materialTransitioningIn = NO;
-        self->_materialVisible = YES;
-    }];
-    [_materialAnimator startAnimation];
+    // Static material: show immediately without a fade or property animator.
+    self.alpha = 1.0;
+    _blurView.effect = _clear ? nil : [self blurEffectForMode];
 }
 
 - (void)animateMaterialOutWithCompletion:(void (^)(void))completion {
-    if (_materialTransitioningOut) return;
-    _transitionGeneration++;
-    NSUInteger generation = _transitionGeneration;
-    _materialTransitioningIn = NO;
-    _materialTransitioningOut = YES;
-    [_materialAnimator stopAnimation:YES];
-
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.24
-        curve:UIViewAnimationCurveEaseInOut animations:^{
-            self.alpha = 0.0;
-            if (!self->_clear) self->_blurView.effect = nil;
-        }];
-    [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
-        if (self->_transitionGeneration != generation) return;
-        self->_materialTransitioningOut = NO;
-        self->_materialVisible = NO;
-        if (completion) completion();
-    }];
-    [_materialAnimator startAnimation];
+    // Static material: hide immediately and finish removal synchronously.
+    self.alpha = 0.0;
+    if (!_clear) _blurView.effect = nil;
+    if (completion) completion();
 }
 
 - (void)updateModeLayers {
@@ -135,22 +88,15 @@
             (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.07 : 0.10)].CGColor,
             (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.11 : 0.14)].CGColor
         ];
-        _sheenGradient.hidden = YES;
         _innerRim.hidden = YES;
         self.layer.borderWidth = 0.0;
     } else {
-        // Clear mode deliberately has NO UIVisualEffectView blur. It is a smoked,
-        // translucent surface with a restrained reflection and glass rim instead.
+        // Clear mode has no UIVisualEffectView blur or artificial highlight layer.
+        // Keep the author's dark translucent base and restrained glass rim.
         _tintGradient.colors = @[
             (id)[UIColor colorWithWhite:0.015 alpha:(dark ? 0.16 : 0.12)].CGColor,
             (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.23 : 0.17)].CGColor,
             (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.28 : 0.21)].CGColor
-        ];
-        _sheenGradient.hidden = NO;
-        _sheenGradient.colors = @[
-            (id)[UIColor colorWithWhite:1.0 alpha:(dark ? 0.15 : 0.12)].CGColor,
-            (id)[UIColor colorWithWhite:1.0 alpha:0.035].CGColor,
-            (id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor
         ];
         _innerRim.hidden = NO;
         _innerRim.strokeColor = [UIColor colorWithWhite:1.0 alpha:(dark ? 0.24 : 0.18)].CGColor;
@@ -173,17 +119,9 @@
 - (void)setClear:(BOOL)clear {
     if (_clear == clear) return;
     _clear = clear;
-    // Invalidate callbacks from the previous mode before starting the new one.
-    _transitionGeneration++;
-    _materialVisible = NO;
-    _materialTransitioningIn = NO;
-    _materialTransitioningOut = NO;
-    [_materialAnimator stopAnimation:YES];
-    [_tintView.layer removeAnimationForKey:@"dk.clear.appear"];
-    [_tintView.layer removeAnimationForKey:@"dk.clear.disappear"];
-    _blurView.effect = nil;
+    // Switch the material immediately; do not animate mode changes.
+    _blurView.effect = clear ? nil : [self blurEffectForMode];
     [self updateModeLayers];
-    [self animateMaterialIn];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
@@ -197,7 +135,6 @@
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     [self applyAppearanceForTraits:_blurView.traitCollection];
-    if (!_clear && self.window && !_materialVisible && !_materialTransitioningIn && !_materialTransitioningOut) [self animateMaterialIn];
 }
 
 - (void)layoutSubviews {
@@ -207,7 +144,6 @@
     _tintView.frame = self.bounds;
     _tintView.layer.cornerRadius = self.layer.cornerRadius;
     _tintGradient.frame = _tintView.bounds;
-    _sheenGradient.frame = self.bounds;
     _innerRim.frame = self.bounds;
     CGRect inset = CGRectInset(self.bounds, 0.8, 0.8);
     _innerRim.path = [UIBezierPath bezierPathWithRoundedRect:inset
