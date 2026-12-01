@@ -16,6 +16,7 @@ static char kDKCompatPlusAnchorKey;
 static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static char kDKCompatGlassRemovalKey;
+static char kDKCompatSelectionPillKey;
 static __weak UIView *gDKCompatBottomBar;
 
 static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host);
@@ -433,6 +434,44 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     DKCompatUpdateGeometry(glass, surfaceFrame, h / 2.0);
     glass.layer.masksToBounds = YES;
     DKCompatSetBottomShapeMask(glass, surfaceFrame, capsuleFrame, disc, plusVisible);
+    // One persistent spring-animated selected-tab capsule.
+    UIView *pill = objc_getAssociatedObject(glass, &kDKCompatSelectionPillKey);
+    if (!pill) {
+        pill = [[UIView alloc] initWithFrame:CGRectZero];
+        pill.userInteractionEnabled = NO;
+        pill.layer.cornerCurve = kCACornerCurveContinuous;
+        pill.layer.masksToBounds = YES;
+        pill.alpha = 0.0;
+        objc_setAssociatedObject(glass, &kDKCompatSelectionPillKey, pill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [glass addSubview:pill];
+    }
+    UIView *selectedButton = nil;
+    for (id candidate in buttons) {
+        if (![candidate isKindOfClass:UIView.class]) continue;
+        id status = DKCompatObject(candidate, @"status");
+        if ([status respondsToSelector:@selector(integerValue)] && [status integerValue] == 2) {
+            selectedButton = candidate;
+            break;
+        }
+    }
+    if (selectedButton) {
+        CGRect target = CGRectInset(DKCompatFrameInContainer(selectedButton, glass), 3.0, 4.0);
+        if (!CGRectIsEmpty(target)) {
+            UIColor *fill = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
+                                                alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.16 : 0.075)];
+            pill.backgroundColor = fill;
+            pill.layer.cornerRadius = CGRectGetHeight(target) / 2.0;
+            if (pill.alpha < 0.01) {
+                pill.frame = target;
+                pill.alpha = 1.0;
+            } else if (!CGRectEqualToRect(pill.frame, target)) {
+                [UIView animateWithDuration:0.34 delay:0.0
+                    usingSpringWithDamping:0.84 initialSpringVelocity:0.0
+                    options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                    animations:^{ pill.frame = target; } completion:nil];
+            }
+        }
+    }
 }
 
 static void DKCompatApplyTopBar(UIView *container);
