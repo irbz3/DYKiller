@@ -13,6 +13,7 @@ static char kDKCompatBottomKey;
 static char kDKCompatPlusKey;
 static char kDKCompatBottomMaskKey;
 static char kDKCompatPlusAnchorKey;
+static char kDKCompatBottomSlotFramesKey;
 static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static char kDKCompatGlassRemovalKey;
@@ -306,15 +307,23 @@ static void DKCompatApplyTopBar(UIView *container) {
                         BOOL dark = glass.adaptiveStyle == UIUserInterfaceStyleDark;
                         pill.backgroundColor = [UIColor colorWithWhite:(dark ? 1.0 : 0.0)
                                                                   alpha:(dark ? 0.16 : 0.075)];
-                        pill.layer.cornerRadius = CGRectGetHeight(target) / 2.0;
+                        pill.layer.borderWidth = 0.45;
+                        pill.layer.borderColor = [UIColor colorWithWhite:(dark ? 1.0 : 0.0)
+                                                                     alpha:(dark ? 0.20 : 0.12)].CGColor;
+                        CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
                         if (pill.alpha < 0.01) {
                             pill.frame = target;
-                            pill.alpha = 1.0;
-                        } else if (!CGRectEqualToRect(pill.frame, target)) {
+                            pill.layer.cornerRadius = targetRadius;
+                            [UIView animateWithDuration:0.20 animations:^{ pill.alpha = 1.0; }];
+                        } else if (!CGRectEqualToRect(pill.frame, target) ||
+                                   fabs(pill.layer.cornerRadius - targetRadius) > 0.25) {
                             [UIView animateWithDuration:0.32 delay:0.0
                                 usingSpringWithDamping:0.86 initialSpringVelocity:0.0
                                 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                                animations:^{ pill.frame = target; } completion:nil];
+                                animations:^{
+                                    pill.frame = target;
+                                    pill.layer.cornerRadius = targetRadius;
+                                } completion:nil];
                         }
                     }
                 }
@@ -391,8 +400,14 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     if (![buttons isKindOfClass:NSArray.class]) return;
 
     NSMutableArray<NSValue *> *slotFrames = [NSMutableArray array];
+    // Keep a per-index geometry cache for every tab slot. Douyin can hide the
+    // title/icon subtree without changing the intended navigation slot; deriving
+    // the capsule from visible descendants makes it jump when "Friends" etc. hide.
+    NSArray<NSValue *> *previousSlots = objc_getAssociatedObject(bar, &kDKCompatBottomSlotFramesKey);
+    NSMutableArray<NSValue *> *cachedSlots = previousSlots ? [previousSlots mutableCopy] : [NSMutableArray array];
     UIView *publishButton = nil;
-    for (id candidate in buttons) {
+    for (NSUInteger buttonIndex = 0; buttonIndex < buttons.count; buttonIndex++) {
+        id candidate = buttons[buttonIndex];
         if (![candidate isKindOfClass:UIView.class]) continue;
         UIView *button = candidate;
         NSInteger type = [DKCompatObject(candidate, @"type") respondsToSelector:@selector(integerValue)]
@@ -403,13 +418,22 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             publishButton = button;
             continue;
         }
-        // Only use buttons that are actually present in the current layout.
-        // Hidden/removed tabs must not keep contributing stale slot coordinates.
-        if (!DKCompatIsVisibleInHost(button, bar) ||
-            !DKCompatHasVisibleVisualContent(button, bar)) continue;
+
         CGRect itemFrame = DKCompatFrameInContainer(button, bar);
-        if (!CGRectIsEmpty(itemFrame)) [slotFrames addObject:[NSValue valueWithCGRect:itemFrame]];
+        while (cachedSlots.count <= buttonIndex) {
+            [cachedSlots addObject:[NSValue valueWithCGRect:CGRectZero]];
+        }
+        if (!CGRectIsEmpty(itemFrame)) {
+            cachedSlots[buttonIndex] = [NSValue valueWithCGRect:itemFrame];
+        } else if (buttonIndex < cachedSlots.count) {
+            itemFrame = cachedSlots[buttonIndex].CGRectValue;
+        }
+        if (!CGRectIsEmpty(itemFrame)) {
+            [slotFrames addObject:[NSValue valueWithCGRect:itemFrame]];
+        }
     }
+    objc_setAssociatedObject(bar, &kDKCompatBottomSlotFramesKey,
+                             [cachedSlots copy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     CGRect anchorFrame = CGRectZero;
     BOOL hasAnchor = NO;
@@ -540,15 +564,23 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             UIColor *fill = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
                                                 alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.16 : 0.075)];
             pill.backgroundColor = fill;
-            pill.layer.cornerRadius = CGRectGetHeight(target) / 2.0;
+            pill.layer.borderWidth = 0.45;
+            pill.layer.borderColor = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
+                                                         alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.20 : 0.12)].CGColor;
+            CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
             if (pill.alpha < 0.01) {
                 pill.frame = target;
-                pill.alpha = 1.0;
-            } else if (!CGRectEqualToRect(pill.frame, target)) {
+                pill.layer.cornerRadius = targetRadius;
+                [UIView animateWithDuration:0.20 animations:^{ pill.alpha = 1.0; }];
+            } else if (!CGRectEqualToRect(pill.frame, target) ||
+                       fabs(pill.layer.cornerRadius - targetRadius) > 0.25) {
                 [UIView animateWithDuration:0.34 delay:0.0
                     usingSpringWithDamping:0.84 initialSpringVelocity:0.0
                     options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                    animations:^{ pill.frame = target; } completion:nil];
+                    animations:^{
+                        pill.frame = target;
+                        pill.layer.cornerRadius = targetRadius;
+                    } completion:nil];
             }
         }
     }
