@@ -94,8 +94,9 @@
 - (void)setClear:(BOOL)clear {
     if (_clear == clear) return;
     _clear = clear;
-    _blurView.effect = [self blurEffectForMode];
-    _blurView.alpha = 1.0;
+    // Cross-fade the live UIKit material when switching Frosted/Clear modes;
+    // do not fade the effect view's alpha, which can destabilize its backdrop.
+    [self animateMaterialIn];
     [self updateModeLayers];
     [self applyAppearanceForTraits:_blurView.traitCollection];
 }
