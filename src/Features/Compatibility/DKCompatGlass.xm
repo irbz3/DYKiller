@@ -17,12 +17,26 @@ static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static char kDKCompatGlassRemovalKey;
 static char kDKCompatSelectionPillKey;
+static char kDKCompatTopSelectionPillKey;
 static char kDKCompatTopCenterPendingHideKey;
 static char kDKCompatTopLeftPendingHideKey;
 static char kDKCompatTopRightPendingHideKey;
 static __weak UIView *gDKCompatBottomBar;
 
 static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host);
+
+static UIView *DKCompatFindSelectedSegment(UIView *root) {
+    if (!root || root.hidden || root.alpha <= 0.05 || root.layer.opacity <= 0.05) return nil;
+    BOOL selected = [root isKindOfClass:UIControl.class] && ((UIControl *)root).selected;
+    id status = DKCompatObject(root, @"status");
+    if ([status respondsToSelector:@selector(integerValue)] && [status integerValue] == 2) selected = YES;
+    if (selected && root.bounds.size.width > 8.0 && root.bounds.size.height > 8.0) return root;
+    for (UIView *child in root.subviews) {
+        UIView *match = DKCompatFindSelectedSegment(child);
+        if (match) return match;
+    }
+    return nil;
+}
 
 static id DKCompatObject(id object, NSString *key) {
     if (!object || !key.length) return nil;
@@ -271,7 +285,38 @@ static void DKCompatApplyTopBar(UIView *container) {
                 CGFloat length = MAX(0.70, MIN(1.35, DKAdjustValue(DKKeyTopBarGlassLength) / 100.0));
                 frame.size.width *= length;
                 frame.origin.x = CGRectGetMidX(strip) - frame.size.width / 2.0;
-                DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
+                DKCompatGlassView *glass = DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
+                // Mirror the bottom navigation indicator in the top segment strip.
+                // The indicator follows the actual selected control's live frame.
+                UIView *selectedSegment = DKCompatFindSelectedSegment(scroll);
+                if (glass && selectedSegment) {
+                    UIView *pill = objc_getAssociatedObject(glass, &kDKCompatTopSelectionPillKey);
+                    if (!pill) {
+                        pill = [[UIView alloc] initWithFrame:CGRectZero];
+                        pill.userInteractionEnabled = NO;
+                        pill.layer.cornerCurve = kCACornerCurveContinuous;
+                        pill.layer.masksToBounds = YES;
+                        pill.alpha = 0.0;
+                        objc_setAssociatedObject(glass, &kDKCompatTopSelectionPillKey, pill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        [glass addSubview:pill];
+                    }
+                    CGRect target = CGRectInset(DKCompatFrameInContainer(selectedSegment, glass), 2.0, 2.0);
+                    if (!CGRectIsEmpty(target)) {
+                        BOOL dark = glass.adaptiveStyle == UIUserInterfaceStyleDark;
+                        pill.backgroundColor = [UIColor colorWithWhite:(dark ? 1.0 : 0.0)
+                                                                  alpha:(dark ? 0.16 : 0.075)];
+                        pill.layer.cornerRadius = CGRectGetHeight(target) / 2.0;
+                        if (pill.alpha < 0.01) {
+                            pill.frame = target;
+                            pill.alpha = 1.0;
+                        } else if (!CGRectEqualToRect(pill.frame, target)) {
+                            [UIView animateWithDuration:0.32 delay:0.0
+                                usingSpringWithDamping:0.86 initialSpringVelocity:0.0
+                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                                animations:^{ pill.frame = target; } completion:nil];
+                        }
+                    }
+                }
             }
         } else {
             DKCompatScheduleTopHide(container, scroll, &kDKCompatTopCenterKey, &kDKCompatTopCenterPendingHideKey);
