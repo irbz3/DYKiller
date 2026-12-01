@@ -464,11 +464,14 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     }
 
     CGFloat widthScale = MAX(0.70, MIN(2.0, DKAdjustValue(DKKeyGlassTabBarCapsuleLength) / 100.0));
-    CGFloat rawWidth = MAX(0.0, maxX - minX) + 24.0;
+    // Derive the capsule's left and right edges from the OUTER tab-button frames.
+    // The old code centered the whole capsule on the publish button, which made
+    // the side gaps unequal whenever the publish button was not exactly midway
+    // between the first and last tab slots.
+    CGFloat slotSpan = MAX(0.0, maxX - minX);
+    CGFloat rawWidth = slotSpan + 24.0; // 12pt clearance beyond each outer button edge.
     CGFloat w = MIN(MAX(52.0, CGRectGetWidth(bounds) - 16.0), MAX(52.0, rawWidth * widthScale));
-    // Anchor the complete bottom-glass assembly to the captured publish-button
-    // X coordinate as well. Tab-slot visibility must never recenter the surface.
-    CGFloat centerX = CGRectGetMidX(anchorFrame);
+    CGFloat centerX = (minX + maxX) * 0.5;
 
     // The plus-button coordinate is the sole vertical reference, whether the plus
     // icon is shown or hidden. Never switch to a newly calculated fallback position.
@@ -542,10 +545,20 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             pill.layer.borderColor = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
                                                          alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.20 : 0.12)].CGColor;
             CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
-            // Static indicator: track the selected tab without animation.
-            pill.frame = target;
-            pill.layer.cornerRadius = targetRadius;
-            pill.alpha = 1.0;
+            if (pill.alpha < 0.01) {
+                pill.frame = target;
+                pill.layer.cornerRadius = targetRadius;
+                [UIView animateWithDuration:0.20 animations:^{ pill.alpha = 1.0; }];
+            } else if (!CGRectEqualToRect(pill.frame, target) ||
+                       fabs(pill.layer.cornerRadius - targetRadius) > 0.25) {
+                [UIView animateWithDuration:0.34 delay:0.0
+                    usingSpringWithDamping:0.84 initialSpringVelocity:0.0
+                    options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                    animations:^{
+                        pill.frame = target;
+                        pill.layer.cornerRadius = targetRadius;
+                    } completion:nil];
+            }
         }
     }
 }
