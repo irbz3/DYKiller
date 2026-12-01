@@ -417,18 +417,13 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             continue;
         }
 
+        // Never mix current-layout frames with cached frames from a previous
+        // Douyin tab arrangement. During a transition a button can briefly detach
+        // or report an empty frame; in that case keep the last complete glass
+        // geometry and wait for the next layout pass instead of shifting the bar.
         CGRect itemFrame = DKCompatFrameInContainer(button, bar);
-        if (!CGRectIsEmpty(itemFrame)) {
-            objc_setAssociatedObject(button, &kDKCompatIndividualSlotFrameKey,
-                                     [NSValue valueWithCGRect:itemFrame],
-                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        } else {
-            NSValue *cached = objc_getAssociatedObject(button, &kDKCompatIndividualSlotFrameKey);
-            if ([cached isKindOfClass:NSValue.class]) itemFrame = cached.CGRectValue;
-        }
-        if (!CGRectIsEmpty(itemFrame)) {
-            [slotFrames addObject:[NSValue valueWithCGRect:itemFrame]];
-        }
+        if (CGRectIsEmpty(itemFrame)) return;
+        [slotFrames addObject:[NSValue valueWithCGRect:itemFrame]];
     }
 
     CGRect anchorFrame = CGRectZero;
@@ -438,16 +433,6 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         if (!CGRectIsEmpty(current)) {
             anchorFrame = current;
             hasAnchor = YES;
-            objc_setAssociatedObject(bar, &kDKCompatPlusAnchorKey,
-                                     [NSValue valueWithCGRect:current],
-                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-    }
-    if (!hasAnchor) {
-        NSValue *cached = objc_getAssociatedObject(bar, &kDKCompatPlusAnchorKey);
-        if ([cached isKindOfClass:NSValue.class]) {
-            anchorFrame = cached.CGRectValue;
-            hasAnchor = !CGRectIsEmpty(anchorFrame);
         }
     }
 
