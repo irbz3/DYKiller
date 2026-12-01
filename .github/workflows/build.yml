@@ -80,4 +80,4 @@ jobs:
             packages/*.deb
             packages/*.dylib
 
-# Trigger the integration build after enabling Actions on the fork.
+# CI trigger: verify the isolated iOS 18 glass build after Actions was enabled.
