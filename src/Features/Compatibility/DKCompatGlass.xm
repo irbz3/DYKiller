@@ -357,6 +357,10 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             publishButton = button;
             continue;
         }
+        // Only use buttons that are actually present in the current layout.
+        // Hidden/removed tabs must not keep contributing stale slot coordinates.
+        if (!DKCompatIsVisibleInHost(button, bar) ||
+            !DKCompatHasVisibleVisualContent(button, bar)) continue;
         CGRect itemFrame = DKCompatFrameInContainer(button, bar);
         if (!CGRectIsEmpty(itemFrame)) [slotFrames addObject:[NSValue valueWithCGRect:itemFrame]];
     }
@@ -477,7 +481,9 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     for (id candidate in buttons) {
         if (![candidate isKindOfClass:UIView.class]) continue;
         id status = DKCompatObject(candidate, @"status");
-        if ([status respondsToSelector:@selector(integerValue)] && [status integerValue] == 2) {
+        if ([status respondsToSelector:@selector(integerValue)] && [status integerValue] == 2 &&
+            DKCompatIsVisibleInHost((UIView *)candidate, bar) &&
+            DKCompatHasVisibleVisualContent((UIView *)candidate, bar)) {
             selectedButton = candidate;
             break;
         }
