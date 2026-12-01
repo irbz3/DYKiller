@@ -311,20 +311,13 @@ static void DKCompatApplyTopBar(UIView *container) {
                         pill.layer.borderColor = [UIColor colorWithWhite:(dark ? 1.0 : 0.0)
                                                                      alpha:(dark ? 0.20 : 0.12)].CGColor;
                         CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
-                        if (pill.alpha < 0.01) {
-                            pill.frame = target;
-                            pill.layer.cornerRadius = targetRadius;
-                            [UIView animateWithDuration:0.20 animations:^{ pill.alpha = 1.0; }];
-                        } else if (!CGRectEqualToRect(pill.frame, target) ||
-                                   fabs(pill.layer.cornerRadius - targetRadius) > 0.25) {
-                            [UIView animateWithDuration:0.32 delay:0.0
-                                usingSpringWithDamping:0.86 initialSpringVelocity:0.0
-                                options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                                animations:^{
-                                    pill.frame = target;
-                                    pill.layer.cornerRadius = targetRadius;
-                                } completion:nil];
-                        }
+                        // Apply the selection capsule immediately; keep the version-54 geometry unchanged.
+                        [CATransaction begin];
+                        [CATransaction setDisableActions:YES];
+                        pill.frame = target;
+                        pill.layer.cornerRadius = targetRadius;
+                        pill.alpha = 1.0;
+                        [CATransaction commit];
                     }
                 }
             }
@@ -552,20 +545,13 @@ static void DKCompatApplyBottomBar(UIView *bar) {
             pill.layer.borderColor = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
                                                          alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.20 : 0.12)].CGColor;
             CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
-            if (pill.alpha < 0.01) {
-                pill.frame = target;
-                pill.layer.cornerRadius = targetRadius;
-                [UIView animateWithDuration:0.20 animations:^{ pill.alpha = 1.0; }];
-            } else if (!CGRectEqualToRect(pill.frame, target) ||
-                       fabs(pill.layer.cornerRadius - targetRadius) > 0.25) {
-                [UIView animateWithDuration:0.34 delay:0.0
-                    usingSpringWithDamping:0.84 initialSpringVelocity:0.0
-                    options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                    animations:^{
-                        pill.frame = target;
-                        pill.layer.cornerRadius = targetRadius;
-                    } completion:nil];
-            }
+            // Apply the selected-tab capsule immediately; preserve version-54 sizing and shape.
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            pill.frame = target;
+            pill.layer.cornerRadius = targetRadius;
+            pill.alpha = 1.0;
+            [CATransaction commit];
         }
     }
 }
