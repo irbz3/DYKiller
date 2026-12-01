@@ -146,18 +146,26 @@ static CGRect DKCompatFrameInContainer(UIView *view, UIView *container) {
 // API for reading the pixels behind a UIVisualEffectView.
 static void DKCompatCollectLabelInk(UIView *view, NSUInteger *lightCount, NSUInteger *darkCount) {
     if (!view || view.hidden || view.alpha < 0.15) return;
-    if ([view isKindOfClass:UILabel.class]) {
+    UIColor *ink = nil;
+    if ([view isKindOfClass:UILabel.class] && ((UILabel *)view).text.length > 0) {
         UILabel *label = (UILabel *)view;
-        if (label.text.length > 0) {
-            UIColor *color = [label.textColor resolvedColorWithTraitCollection:label.traitCollection];
-            CGFloat r = 0.0, g = 0.0, b = 0.0, a = 0.0, white = 0.0;
-            BOOL valid = [color getRed:&r green:&g blue:&b alpha:&a];
-            if (!valid && [color getWhite:&white alpha:&a]) r = g = b = white, valid = YES;
-            if (valid && a >= 0.45) {
-                CGFloat luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-                if (luminance >= 0.55) (*lightCount)++;
-                else (*darkCount)++;
-            }
+        ink = [label.textColor resolvedColorWithTraitCollection:label.traitCollection];
+    } else if ([view isKindOfClass:UIImageView.class]) {
+        UIImageView *imageView = (UIImageView *)view;
+        // Count template icons as well as text. The top bar is often icon-only,
+        // so label-only inference silently fell back to the pale system material.
+        if (imageView.image && imageView.image.renderingMode == UIImageRenderingModeAlwaysTemplate) {
+            ink = [imageView.tintColor resolvedColorWithTraitCollection:imageView.traitCollection];
+        }
+    }
+    if (ink) {
+        CGFloat r = 0.0, g = 0.0, b = 0.0, a = 0.0, white = 0.0;
+        BOOL valid = [ink getRed:&r green:&g blue:&b alpha:&a];
+        if (!valid && [ink getWhite:&white alpha:&a]) r = g = b = white, valid = YES;
+        if (valid && a >= 0.45) {
+            CGFloat luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            if (luminance >= 0.55) (*lightCount)++;
+            else (*darkCount)++;
         }
     }
     for (UIView *child in view.subviews) DKCompatCollectLabelInk(child, lightCount, darkCount);
