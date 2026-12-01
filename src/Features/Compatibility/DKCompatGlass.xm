@@ -1,4 +1,4 @@
-// DKCompatGlass.xm — iOS 18–25 fallback for DYKiller's top and bottom liquid-glass controls.
+// DKCompatGlass.xm — version-54 iOS 18–25 fallback; glass motion transitions disabled.
 // Deliberately hooks only the two Douyin containers; it does not swizzle UIView globally.
 #import "DKCompatGlassView.h"
 #import "DKGlassGuard.h"
