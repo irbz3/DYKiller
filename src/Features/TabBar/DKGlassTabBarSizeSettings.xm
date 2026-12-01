@@ -20,9 +20,9 @@ static AWESettingItemModel *DKGlassTabBarSizeItem(NSString *key, NSString *title
     });
     DKSettingsRegister(DKKeyGlassTabBarCapsuleLength, ^AWESettingItemModel *{
         return DKGlassTabBarSizeItem(DKKeyGlassTabBarCapsuleLength, @"胶囊长度",
-            @"100% 为默认长度。",
-            @"在「胶囊高度」的基础上单独缩短胶囊，各项按钮仍在胶囊内等距排开；移除部分底栏项目后，"
-            @"剩余项目按同样的间距排开。系统胶囊放大到自然宽度后不再变长。需开启「悬浮玻璃底栏」。");
+            @"80%–200% 可调，100% 为默认长度；放大时受屏幕可用宽度限制。",
+            @"独立调整底栏胶囊长度，范围 80%–200%；放大时各项按钮间距同步拉开，受屏幕可用宽度限制。"
+            @"移除部分底栏项目后，剩余项目仍保持等距排布。需开启「悬浮玻璃底栏」。");
     });
     DKSettingsRegister(DKKeyGlassTabBarPlusSize, ^AWESettingItemModel *{
         return DKGlassTabBarSizeItem(DKKeyGlassTabBarPlusSize, @"拍摄键大小",
