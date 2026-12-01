@@ -13,6 +13,15 @@ on:
       - 'control'
       - 'DYKiller.plist'
       - '.github/**'
+  pull_request:
+    branches:
+      - 'test/ios18-glass-fix-*'
+    paths:
+      - 'src/**'
+      - 'Makefile'
+      - 'control'
+      - 'DYKiller.plist'
+      - '.github/**'
   workflow_dispatch:
 
 permissions:
