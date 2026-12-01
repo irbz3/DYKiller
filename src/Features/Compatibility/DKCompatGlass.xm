@@ -17,6 +17,8 @@ static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static __weak UIView *gDKCompatBottomBar;
 
+static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host);
+
 static id DKCompatObject(id object, NSString *key) {
     if (!object || !key.length) return nil;
     @try { return [object valueForKey:key]; }
@@ -45,6 +47,10 @@ static DKCompatGlassView *DKCompatGlass(UIView *host, const void *key, CGRect fr
         [host insertSubview:glass atIndex:0];
     }
     glass.clear = clear;
+    // Apply the same live light/dark inference to top-bar glass as the bottom bar.
+    // Previously only DKCompatApplyBottomBar assigned adaptiveStyle, leaving every
+    // top capsule in the app's default (often milky-light) material appearance.
+    glass.adaptiveStyle = DKCompatAdaptiveStyleForHost(host);
     DKCompatUpdateGeometry(glass, frame, radius);
     glass.layer.masksToBounds = YES;
     return glass;
@@ -149,6 +155,14 @@ static void DKCompatCollectLabelInk(UIView *view, NSUInteger *lightCount, NSUInt
         }
     }
     for (UIView *child in view.subviews) DKCompatCollectLabelInk(child, lightCount, darkCount);
+}
+
+static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host) {
+    if (!host) return UIUserInterfaceStyleUnspecified;
+    NSUInteger lightInk = 0, darkInk = 0;
+    DKCompatCollectLabelInk(host, &lightInk, &darkInk);
+    if (lightInk == 0 && darkInk == 0) return UIUserInterfaceStyleUnspecified;
+    return lightInk > darkInk ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 }
 
 static UIUserInterfaceStyle DKCompatAdaptiveStyleForTabButtons(NSArray *buttons, UIView *bar) {
