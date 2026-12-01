@@ -18,8 +18,6 @@ static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static char kDKCompatBottomPostLayoutKey;
 static char kDKCompatGlassRemovalKey;
-static char kDKCompatSelectionPillKey;
-static char kDKCompatTopSelectionPillKey;
 static char kDKCompatTopCenterPendingHideKey;
 static char kDKCompatTopLeftPendingHideKey;
 static char kDKCompatTopRightPendingHideKey;
@@ -28,18 +26,6 @@ static __weak UIView *gDKCompatBottomBar;
 static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host);
 static id DKCompatObject(id object, NSString *key);
 
-static UIView *DKCompatFindSelectedSegment(UIView *root) {
-    if (!root || root.hidden || root.alpha <= 0.05 || root.layer.opacity <= 0.05) return nil;
-    BOOL selected = [root isKindOfClass:UIControl.class] && ((UIControl *)root).selected;
-    id status = DKCompatObject(root, @"status");
-    if ([status respondsToSelector:@selector(integerValue)] && [status integerValue] == 2) selected = YES;
-    if (selected && root.bounds.size.width > 8.0 && root.bounds.size.height > 8.0) return root;
-    for (UIView *child in root.subviews) {
-        UIView *match = DKCompatFindSelectedSegment(child);
-        if (match) return match;
-    }
-    return nil;
-}
 
 static id DKCompatObject(id object, NSString *key) {
     if (!object || !key.length) return nil;
@@ -288,35 +274,6 @@ static void DKCompatApplyTopBar(UIView *container) {
                 frame.size.width *= length;
                 frame.origin.x = CGRectGetMidX(strip) - frame.size.width / 2.0;
                 DKCompatGlassView *glass = DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
-                // Mirror the bottom navigation indicator in the top segment strip.
-                // The indicator follows the actual selected control's live frame.
-                UIView *selectedSegment = DKCompatFindSelectedSegment(scroll);
-                if (glass && selectedSegment) {
-                    UIView *pill = objc_getAssociatedObject(glass, &kDKCompatTopSelectionPillKey);
-                    if (!pill) {
-                        pill = [[UIView alloc] initWithFrame:CGRectZero];
-                        pill.userInteractionEnabled = NO;
-                        pill.layer.cornerCurve = kCACornerCurveContinuous;
-                        pill.layer.masksToBounds = YES;
-                        pill.alpha = 0.0;
-                        objc_setAssociatedObject(glass, &kDKCompatTopSelectionPillKey, pill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                        [glass addSubview:pill];
-                    }
-                    CGRect target = CGRectInset(DKCompatFrameInContainer(selectedSegment, glass), 2.0, 2.0);
-                    if (!CGRectIsEmpty(target)) {
-                        BOOL dark = glass.adaptiveStyle == UIUserInterfaceStyleDark;
-                        pill.backgroundColor = [UIColor colorWithWhite:(dark ? 1.0 : 0.0)
-                                                                  alpha:(dark ? 0.16 : 0.075)];
-                        pill.layer.borderWidth = 0.45;
-                        pill.layer.borderColor = [UIColor colorWithWhite:(dark ? 1.0 : 0.0)
-                                                                     alpha:(dark ? 0.20 : 0.12)].CGColor;
-                        CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
-                        // Static indicator: track the selected segment without animation.
-                        pill.frame = target;
-                        pill.layer.cornerRadius = targetRadius;
-                        pill.alpha = 1.0;
-                    }
-                }
             }
         } else {
             DKCompatScheduleTopHide(container, scroll, &kDKCompatTopCenterKey, &kDKCompatTopCenterPendingHideKey);
@@ -510,44 +467,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     DKCompatUpdateGeometry(glass, surfaceFrame, h / 2.0);
     glass.layer.masksToBounds = YES;
     DKCompatSetBottomShapeMask(glass, surfaceFrame, capsuleFrame, disc, plusVisible);
-    // One persistent static selected-tab capsule.
-    UIView *pill = objc_getAssociatedObject(glass, &kDKCompatSelectionPillKey);
-    if (!pill) {
-        pill = [[UIView alloc] initWithFrame:CGRectZero];
-        pill.userInteractionEnabled = NO;
-        pill.layer.cornerCurve = kCACornerCurveContinuous;
-        pill.layer.masksToBounds = YES;
-        pill.alpha = 0.0;
-        objc_setAssociatedObject(glass, &kDKCompatSelectionPillKey, pill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [glass addSubview:pill];
-    }
-    UIView *selectedButton = nil;
-    for (id candidate in buttons) {
-        if (![candidate isKindOfClass:UIView.class]) continue;
-        id status = DKCompatObject(candidate, @"status");
-        if ([status respondsToSelector:@selector(integerValue)] && [status integerValue] == 2 &&
-            DKCompatIsVisibleInHost((UIView *)candidate, bar) &&
-            DKCompatHasVisibleVisualContent((UIView *)candidate, bar)) {
-            selectedButton = candidate;
-            break;
-        }
-    }
-    if (selectedButton) {
-        CGRect target = CGRectInset(DKCompatFrameInContainer(selectedButton, glass), 3.0, 4.0);
-        if (!CGRectIsEmpty(target)) {
-            UIColor *fill = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
-                                                alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.16 : 0.075)];
-            pill.backgroundColor = fill;
-            pill.layer.borderWidth = 0.45;
-            pill.layer.borderColor = [UIColor colorWithWhite:(adaptiveStyle == UIUserInterfaceStyleDark ? 1.0 : 0.0)
-                                                         alpha:(adaptiveStyle == UIUserInterfaceStyleDark ? 0.20 : 0.12)].CGColor;
-            CGFloat targetRadius = CGRectGetHeight(target) / 2.0;
-            // Static indicator: track the selected tab without animation.
-            pill.frame = target;
-            pill.layer.cornerRadius = targetRadius;
-            pill.alpha = 1.0;
-        }
-    }
+
 }
 
 static void DKCompatApplyTopBar(UIView *container);
