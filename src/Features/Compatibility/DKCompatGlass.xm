@@ -45,6 +45,7 @@ static DKCompatGlassView *DKCompatGlass(UIView *host, const void *key, CGRect fr
         glass = [[DKCompatGlassView alloc] initWithClear:clear];
         objc_setAssociatedObject(host, key, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [host insertSubview:glass atIndex:0];
+        [glass animateMaterialIn];
     }
     glass.clear = clear;
     // Apply the same live light/dark inference to top-bar glass as the bottom bar.
@@ -89,8 +90,13 @@ static BOOL DKCompatHasVisibleVisualContent(UIView *view, UIView *host) {
 static void DKCompatRemoveGlass(UIView *host, const void *key) {
     if (!host) return;
     DKCompatGlassView *glass = objc_getAssociatedObject(host, key);
-    [glass removeFromSuperview];
+    if (!glass) return;
+    // Animate the effect itself, not UIView.alpha: UIVisualEffectView and its
+    // ancestors remain fully opaque as recommended by UIKit.
     objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [glass animateMaterialOutWithCompletion:^{
+        [glass removeFromSuperview];
+    }];
 }
 
 static void DKCompatSetBottomShapeMask(DKCompatGlassView *glass,
@@ -385,6 +391,7 @@ static void DKCompatApplyBottomBar(UIView *bar) {
                 [name containsString:@"Backdrop"] || [name containsString:@"SkinContainer"]) index = i + 1;
         }
         [bar insertSubview:glass atIndex:MIN(index, bar.subviews.count)];
+        [glass animateMaterialIn];
     }
 
     BOOL clear = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyGlassTabBarClear];

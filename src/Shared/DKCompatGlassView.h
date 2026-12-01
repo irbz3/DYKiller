@@ -8,6 +8,8 @@
 // Inferred from Douyin's live tab-item ink; unspecified falls back to system appearance.
 @property (nonatomic, assign) UIUserInterfaceStyle adaptiveStyle;
 - (instancetype)initWithClear:(BOOL)clear;
+- (void)animateMaterialIn;
+- (void)animateMaterialOutWithCompletion:(void (^)(void))completion;
 @end
 
 #endif

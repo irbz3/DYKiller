@@ -4,6 +4,7 @@
 
 @implementation DKCompatGlassView {
     UIVisualEffectView *_blurView;
+    UIViewPropertyAnimator *_materialAnimator;
 }
 
 - (instancetype)initWithClear:(BOOL)clear {
@@ -38,6 +39,31 @@
     UIBlurEffectStyle style = _clear ? UIBlurEffectStyleSystemUltraThinMaterial
                                     : UIBlurEffectStyleSystemMaterial;
     return [UIBlurEffect effectWithStyle:style];
+}
+
+- (void)animateMaterialIn {
+    [_materialAnimator stopAnimation:YES];
+    UIBlurEffect *target = [self blurEffectForMode];
+    _blurView.effect = nil;
+    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.18
+        curve:UIViewAnimationCurveEaseOut animations:^{
+            self->_blurView.effect = target;
+        }];
+    [_materialAnimator startAnimation];
+}
+
+- (void)animateMaterialOutWithCompletion:(void (^)(void))completion {
+    [_materialAnimator stopAnimation:YES];
+    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.16
+        curve:UIViewAnimationCurveEaseOut animations:^{
+            self->_blurView.effect = nil;
+        }];
+    if (completion) {
+        [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
+            completion();
+        }];
+    }
+    [_materialAnimator startAnimation];
 }
 
 - (void)updateModeLayers {
