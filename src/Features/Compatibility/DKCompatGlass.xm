@@ -501,3 +501,5 @@ void DKCompatGlassRefreshBottomBar(void) {
     [bar setNeedsLayout];
     [bar layoutIfNeeded];
 }
+
+// CI: rebuild the isolated iOS 18 glass test package from this exact source revision.
