@@ -24,6 +24,7 @@ static char kDKCompatTopRightPendingHideKey;
 static __weak UIView *gDKCompatBottomBar;
 
 static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host);
+static id DKCompatObject(id object, NSString *key);
 
 static UIView *DKCompatFindSelectedSegment(UIView *root) {
     if (!root || root.hidden || root.alpha <= 0.05 || root.layer.opacity <= 0.05) return nil;
