@@ -33,10 +33,13 @@ static UIView *DKCompatValue(UIView *view, NSString *key) {
 
 static void DKCompatUpdateGeometry(DKCompatGlassView *glass, CGRect frame, CGFloat radius) {
     if (!glass || CGRectIsEmpty(frame)) return;
-    // Geometry is applied synchronously. Animated frame interpolation on every
-    // Douyin layout pass causes visible flashing during pinch-zoom and transitions.
+    // Geometry is applied synchronously with Core Animation actions disabled.
+    // This prevents implicit mask/corner interpolation during pinch-zoom layouts.
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     if (!CGRectEqualToRect(glass.frame, frame)) glass.frame = frame;
     if (fabs(glass.layer.cornerRadius - radius) > 0.25) glass.layer.cornerRadius = radius;
+    [CATransaction commit];
 }
 
 static DKCompatGlassView *DKCompatGlass(UIView *host, const void *key, CGRect frame, CGFloat radius, BOOL clear) {
@@ -135,8 +138,10 @@ static void DKCompatSetBottomShapeMask(DKCompatGlassView *glass,
                                      -CGRectGetMinY(surfaceFrame));
         [path appendPath:[UIBezierPath bezierPathWithOvalInRect:circle]];
     }
-    // Avoid invalidating the live backdrop on every layout pass. Replacing an
-    // unchanged mask path repeatedly can make UIVisualEffectView visibly pulse.
+    // Avoid implicit Core Animation interpolation while Douyin is resizing the
+    // bar (including two-finger media zoom). The mask is updated only when changed.
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     if (!CGRectEqualToRect(mask.frame, glass.bounds)) mask.frame = glass.bounds;
     mask.fillRule = kCAFillRuleNonZero;
     mask.fillColor = UIColor.blackColor.CGColor;
@@ -144,6 +149,7 @@ static void DKCompatSetBottomShapeMask(DKCompatGlassView *glass,
         mask.path = path.CGPath;
     }
     if (glass.layer.mask != mask) glass.layer.mask = mask;
+    [CATransaction commit];
 }
 
 static CGRect DKCompatFrameInContainer(UIView *view, UIView *container) {
