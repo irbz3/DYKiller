@@ -13,7 +13,7 @@ static char kDKCompatBottomKey;
 static char kDKCompatPlusKey;
 static char kDKCompatBottomMaskKey;
 static char kDKCompatPlusAnchorKey;
-static char kDKCompatBottomSlotFramesKey;
+static char kDKCompatIndividualSlotFrameKey;
 static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static char kDKCompatGlassRemovalKey;
@@ -400,11 +400,9 @@ static void DKCompatApplyBottomBar(UIView *bar) {
     if (![buttons isKindOfClass:NSArray.class]) return;
 
     NSMutableArray<NSValue *> *slotFrames = [NSMutableArray array];
-    // Keep a per-index geometry cache for every tab slot. Douyin can hide the
-    // title/icon subtree without changing the intended navigation slot; deriving
-    // the capsule from visible descendants makes it jump when "Friends" etc. hide.
-    NSArray<NSValue *> *previousSlots = objc_getAssociatedObject(bar, &kDKCompatBottomSlotFramesKey);
-    NSMutableArray<NSValue *> *cachedSlots = previousSlots ? [previousSlots mutableCopy] : [NSMutableArray array];
+    // Cache each slot on the button object itself, never by array index.
+    // Douyin/plugins may reorder or remove hidden tabs; index-based reuse can then
+    // assign another tab's old coordinates and make the glass jump.
     UIView *publishButton = nil;
     for (NSUInteger buttonIndex = 0; buttonIndex < buttons.count; buttonIndex++) {
         id candidate = buttons[buttonIndex];
@@ -420,20 +418,18 @@ static void DKCompatApplyBottomBar(UIView *bar) {
         }
 
         CGRect itemFrame = DKCompatFrameInContainer(button, bar);
-        while (cachedSlots.count <= buttonIndex) {
-            [cachedSlots addObject:[NSValue valueWithCGRect:CGRectZero]];
-        }
         if (!CGRectIsEmpty(itemFrame)) {
-            cachedSlots[buttonIndex] = [NSValue valueWithCGRect:itemFrame];
-        } else if (buttonIndex < cachedSlots.count) {
-            itemFrame = cachedSlots[buttonIndex].CGRectValue;
+            objc_setAssociatedObject(button, &kDKCompatIndividualSlotFrameKey,
+                                     [NSValue valueWithCGRect:itemFrame],
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else {
+            NSValue *cached = objc_getAssociatedObject(button, &kDKCompatIndividualSlotFrameKey);
+            if ([cached isKindOfClass:NSValue.class]) itemFrame = cached.CGRectValue;
         }
         if (!CGRectIsEmpty(itemFrame)) {
             [slotFrames addObject:[NSValue valueWithCGRect:itemFrame]];
         }
     }
-    objc_setAssociatedObject(bar, &kDKCompatBottomSlotFramesKey,
-                             [cachedSlots copy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     CGRect anchorFrame = CGRectZero;
     BOOL hasAnchor = NO;
@@ -617,7 +613,32 @@ static void DKCompatScheduleLayoutRetry(UIView *host, const void *key, BOOL topB
     DKCompatRetryLayout(host, key, topBar, 0);
 }
 
+static UIView *DKCompatFindAncestorNamed(UIView *view, NSString *className) {
+    for (UIView *current = view; current; current = current.superview) {
+        if ([NSStringFromClass(current.class) containsString:className]) return current;
+    }
+    return nil;
+}
+
 %group DKCompatGlassHooks
+
+// Re-read selection after Douyin dispatches a tab action. The container often does
+// not relayout on a tap, so relying on layoutSubviews leaves the indicator behind.
+%hook UIControl
+- (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event {
+    %orig;
+    __weak UIView *weakControl = (UIView *)self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *control = weakControl;
+        if (!control) return;
+        UIView *top = DKCompatFindAncestorNamed(control, @"AWEFeedTopBarContainer");
+        if (top) DKCompatApplyTopBar(top);
+        UIView *bottom = DKCompatFindAncestorNamed(control, @"AWENormalModeTabBar");
+        if (bottom) DKCompatApplyBottomBar(bottom);
+    });
+}
+%end
+
 %hook AWEFeedTopBarContainer
 - (void)layoutSubviews { %orig; DKCompatApplyTopBar((UIView *)self); }
 - (void)didMoveToWindow { %orig; if (((UIView *)self).window) { DKCompatApplyTopBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatTopRetryKey, YES); } }
