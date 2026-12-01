@@ -199,12 +199,14 @@
 - (void)setClear:(BOOL)clear {
     if (_clear == clear) return;
     _clear = clear;
-    // A mode switch is a real material transition even if the previous mode
-    // was already fully visible.
+    // Invalidate callbacks from the previous mode before starting the new one.
+    _transitionGeneration++;
     _materialVisible = NO;
     _materialTransitioningIn = NO;
     _materialTransitioningOut = NO;
     [_materialAnimator stopAnimation:YES];
+    [_tintView.layer removeAnimationForKey:@"dk.clear.appear"];
+    [_tintView.layer removeAnimationForKey:@"dk.clear.disappear"];
     _blurView.effect = nil;
     [self updateModeLayers];
     [self animateMaterialIn];
