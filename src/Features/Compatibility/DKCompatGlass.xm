@@ -17,6 +17,9 @@ static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
 static char kDKCompatGlassRemovalKey;
 static char kDKCompatSelectionPillKey;
+static char kDKCompatTopCenterPendingHideKey;
+static char kDKCompatTopLeftPendingHideKey;
+static char kDKCompatTopRightPendingHideKey;
 static __weak UIView *gDKCompatBottomBar;
 
 static UIUserInterfaceStyle DKCompatAdaptiveStyleForHost(UIView *host);
@@ -211,6 +214,31 @@ static UIUserInterfaceStyle DKCompatAdaptiveStyleForTabButtons(NSArray *buttons,
     return lightInk > darkInk ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 }
 
+static void DKCompatCancelPendingTopHide(UIView *host, const void *pendingKey) {
+    if (host && pendingKey) objc_setAssociatedObject(host, pendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void DKCompatScheduleTopHide(UIView *host, UIView *target, const void *glassKey, const void *pendingKey) {
+    if (!host || !target || !pendingKey || !DKCompatIsDescendantOfHost(target, host)) return;
+    if (objc_getAssociatedObject(host, pendingKey)) return;
+    NSObject *token = [NSObject new];
+    objc_setAssociatedObject(host, pendingKey, token, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakHost = host;
+    __weak UIView *weakTarget = target;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.42 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *strongHost = weakHost;
+        UIView *strongTarget = weakTarget;
+        if (!strongHost || objc_getAssociatedObject(strongHost, pendingKey) != token) return;
+        objc_setAssociatedObject(strongHost, pendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // A short alpha/hidden transition while swiping between videos is not a
+        // real removal. Only detach glass after the same target remains hidden.
+        if (strongTarget && DKCompatIsDescendantOfHost(strongTarget, strongHost) &&
+            !DKCompatHasVisibleVisualContent(strongTarget, strongHost)) {
+            DKCompatRemoveGlass(strongHost, glassKey);
+        }
+    });
+}
+
 static void DKCompatApplyTopBar(UIView *container) {
     if (@available(iOS 26.0, *)) return;
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:DKKeyTopBarGlass];
@@ -234,6 +262,7 @@ static void DKCompatApplyTopBar(UIView *container) {
 
     if (control && scroll && DKCompatIsDescendantOfHost(scroll, container)) {
         if (DKCompatHasVisibleVisualContent(scroll, container)) {
+            DKCompatCancelPendingTopHide(container, &kDKCompatTopCenterPendingHideKey);
             CGRect strip = DKCompatFrameInContainer(scroll, container);
             if (!CGRectIsEmpty(strip)) {
                 CGFloat h = MIN(diameter, MAX(24.0, CGRectGetHeight(strip)));
@@ -245,10 +274,7 @@ static void DKCompatApplyTopBar(UIView *container) {
                 DKCompatGlass(container, &kDKCompatTopCenterKey, frame, h / 2.0, clear);
             }
         } else {
-            // The corresponding top control is still attached but hidden: its
-            // standalone glass must disappear with it. Only detached transition
-            // subtrees retain their last frame temporarily.
-            DKCompatRemoveGlass(container, &kDKCompatTopCenterKey);
+            DKCompatScheduleTopHide(container, scroll, &kDKCompatTopCenterKey, &kDKCompatTopCenterPendingHideKey);
         }
     } else {
         // The subtree is temporarily detached during a page transition.
@@ -259,6 +285,7 @@ static void DKCompatApplyTopBar(UIView *container) {
         DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
     } else if (left && DKCompatIsDescendantOfHost(left, container)) {
         if (DKCompatHasVisibleVisualContent(left, container)) {
+            DKCompatCancelPendingTopHide(container, &kDKCompatTopLeftPendingHideKey);
             CGRect f = DKCompatFrameInContainer(left, container);
             CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
             if (d > 0.0) {
@@ -268,7 +295,7 @@ static void DKCompatApplyTopBar(UIView *container) {
                 DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
             }
         } else {
-            DKCompatRemoveGlass(container, &kDKCompatTopLeftKey);
+            DKCompatScheduleTopHide(container, left, &kDKCompatTopLeftKey, &kDKCompatTopLeftPendingHideKey);
         }
     } else {
         // Preserve the last frame only while the control subtree is detached.
@@ -278,6 +305,7 @@ static void DKCompatApplyTopBar(UIView *container) {
         DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
     } else if (right && DKCompatIsDescendantOfHost(right, container)) {
         if (DKCompatHasVisibleVisualContent(right, container)) {
+            DKCompatCancelPendingTopHide(container, &kDKCompatTopRightPendingHideKey);
             CGRect f = DKCompatFrameInContainer(right, container);
             CGFloat d = MIN(diameter, MIN(CGRectGetWidth(f), CGRectGetHeight(f)));
             if (d > 0.0) {
@@ -287,7 +315,7 @@ static void DKCompatApplyTopBar(UIView *container) {
                 DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
             }
         } else {
-            DKCompatRemoveGlass(container, &kDKCompatTopRightKey);
+            DKCompatScheduleTopHide(container, right, &kDKCompatTopRightKey, &kDKCompatTopRightPendingHideKey);
         }
     } else {
         // Preserve the last frame only while the control subtree is detached.
