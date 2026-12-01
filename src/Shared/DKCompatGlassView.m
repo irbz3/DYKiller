@@ -76,34 +76,22 @@
 }
 
 - (void)animateMaterialIn {
-    // Idempotent: layoutSubviews/didMoveToWindow may request the same entrance
-    // more than once. Never cancel and restart an entrance already in progress.
+    // Animate the complete glass surface, not only its internal tint layer.
+    // Reversing an exit keeps the current alpha to avoid a visible jump.
     if (_materialVisible || _materialTransitioningIn) return;
+    BOOL reversingExit = _materialTransitioningOut;
     _transitionGeneration++;
     NSUInteger generation = _transitionGeneration;
     _materialTransitioningOut = NO;
     [_materialAnimator stopAnimation:YES];
+    if (!reversingExit) self.alpha = 0.0;
     _materialTransitioningIn = YES;
-    if (_clear) {
-        _blurView.effect = nil;
-        [_tintView.layer removeAnimationForKey:@"dk.clear.disappear"];
-        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @0.55;
-        fade.toValue = @1.0;
-        fade.duration = 0.24;
-        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [_tintView.layer addAnimation:fade forKey:@"dk.clear.appear"];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (self->_transitionGeneration != generation) return;
-            self->_materialTransitioningIn = NO;
-            self->_materialVisible = YES;
-        });
-        return;
-    }
-    _blurView.effect = nil;
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.30
+    if (_clear) _blurView.effect = nil;
+
+    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.28
         curve:UIViewAnimationCurveEaseInOut animations:^{
-            self->_blurView.effect = [self blurEffectForMode];
+            self.alpha = 1.0;
+            if (!self->_clear) self->_blurView.effect = [self blurEffectForMode];
         }];
     [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
         if (self->_transitionGeneration != generation) return;
@@ -120,25 +108,11 @@
     _materialTransitioningIn = NO;
     _materialTransitioningOut = YES;
     [_materialAnimator stopAnimation:YES];
-    if (_clear) {
-        [_tintView.layer removeAnimationForKey:@"dk.clear.appear"];
-        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @1.0;
-        fade.toValue = @0.0;
-        fade.duration = 0.20;
-        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [_tintView.layer addAnimation:fade forKey:@"dk.clear.disappear"];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.21 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (self->_transitionGeneration != generation) return;
-            self->_materialTransitioningOut = NO;
-            self->_materialVisible = NO;
-            if (completion) completion();
-        });
-        return;
-    }
+
     _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.24
         curve:UIViewAnimationCurveEaseInOut animations:^{
-            self->_blurView.effect = nil;
+            self.alpha = 0.0;
+            if (!self->_clear) self->_blurView.effect = nil;
         }];
     [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
         if (self->_transitionGeneration != generation) return;
