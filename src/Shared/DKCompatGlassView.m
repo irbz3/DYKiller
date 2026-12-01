@@ -1,4 +1,4 @@
-// DKCompatGlassView.m — live UIKit backdrop blur with dark smoked-glass tint and restrained specular edges.
+// DKCompatGlassView.m — distinct native frosted and clear smoked-glass renderers.
 #import "DKCompatGlassView.h"
 #import <QuartzCore/QuartzCore.h>
 
@@ -23,7 +23,7 @@
     _clear = clear;
     _adaptiveStyle = UIUserInterfaceStyleUnspecified;
 
-    _blurView = [[UIVisualEffectView alloc] initWithEffect:[self blurEffectForMode]];
+    _blurView = [[UIVisualEffectView alloc] initWithEffect:nil];
     _blurView.userInteractionEnabled = NO;
     _blurView.frame = self.bounds;
     _blurView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -33,8 +33,6 @@
     _blurView.alpha = 1.0;
     [self addSubview:_blurView];
 
-    // A dark translucent glaze gives the live system blur the charcoal appearance
-    // seen in the supplied music-player and Telegram dock references.
     _tintView = [[UIView alloc] initWithFrame:self.bounds];
     _tintView.userInteractionEnabled = NO;
     _tintView.opaque = NO;
@@ -49,96 +47,105 @@
     _tintGradient.endPoint = CGPointMake(0.5, 1.0);
     [_tintView.layer addSublayer:_tintGradient];
 
-    // One restrained top reflection, not a separate bright white glass sheet.
     _sheenGradient = [CAGradientLayer layer];
     _sheenGradient.startPoint = CGPointMake(0.5, 0.0);
     _sheenGradient.endPoint = CGPointMake(0.5, 1.0);
-    _sheenGradient.locations = @[@0.0, @0.42, @1.0];
+    _sheenGradient.locations = @[@0.0, @0.35, @1.0];
     [self.layer addSublayer:_sheenGradient];
 
     _innerRim = [CAShapeLayer layer];
     _innerRim.fillColor = UIColor.clearColor.CGColor;
     _innerRim.lineWidth = 0.7;
-    _innerRim.frame = self.bounds;
     [self.layer addSublayer:_innerRim];
 
-    self.layer.borderWidth = 0.65;
     [self updateModeLayers];
-    [self updateEdgeContourForTraits:_blurView.traitCollection];
     [self applyAppearanceForTraits:_blurView.traitCollection];
+    [self setNeedsLayout];
     return self;
 }
 
 - (UIBlurEffect *)blurEffectForMode {
-    // Frosted remains the stronger native material. Clear uses a thinner live
-    // backdrop so more of the content beneath the smoked glass remains visible.
-    UIBlurEffectStyle style = _clear ? UIBlurEffectStyleSystemThinMaterial
-                                    : UIBlurEffectStyleSystemMaterial;
-    return [UIBlurEffect effectWithStyle:style];
+    // Frosted mode is the actual native iOS live backdrop blur.
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
 }
 
 - (void)animateMaterialIn {
     [_materialAnimator stopAnimation:YES];
-    UIBlurEffect *target = [self blurEffectForMode];
+    if (_clear) {
+        _blurView.effect = nil;
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @0.55;
+        fade.toValue = @1.0;
+        fade.duration = 0.22;
+        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [_tintView.layer addAnimation:fade forKey:@"dk.clear.appear"];
+        return;
+    }
     _blurView.effect = nil;
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.18
-        curve:UIViewAnimationCurveEaseOut animations:^{
-            self->_blurView.effect = target;
+    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.28
+        curve:UIViewAnimationCurveEaseInOut animations:^{
+            self->_blurView.effect = [self blurEffectForMode];
         }];
     [_materialAnimator startAnimation];
 }
 
 - (void)animateMaterialOutWithCompletion:(void (^)(void))completion {
     [_materialAnimator stopAnimation:YES];
-    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.16
-        curve:UIViewAnimationCurveEaseOut animations:^{
+    if (_clear) {
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @1.0;
+        fade.toValue = @0.0;
+        fade.duration = 0.18;
+        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [_tintView.layer addAnimation:fade forKey:@"dk.clear.disappear"];
+        if (completion) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.19 * NSEC_PER_SEC)), dispatch_get_main_queue(), completion);
+        return;
+    }
+    _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.22
+        curve:UIViewAnimationCurveEaseInOut animations:^{
             self->_blurView.effect = nil;
         }];
-    if (completion) {
-        [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
-            completion();
-        }];
-    }
+    if (completion) [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) { completion(); }];
     [_materialAnimator startAnimation];
 }
 
 - (void)updateModeLayers {
     UITraitCollection *traits = _blurView.traitCollection;
     BOOL dark = _adaptiveStyle == UIUserInterfaceStyleDark ||
-        (_adaptiveStyle == UIUserInterfaceStyleUnspecified &&
-         traits.userInterfaceStyle == UIUserInterfaceStyleDark);
+        (_adaptiveStyle == UIUserInterfaceStyleUnspecified && traits.userInterfaceStyle == UIUserInterfaceStyleDark);
 
-    // Keep the surface charcoal rather than milky white. Clear is lighter and
-    // more transparent; Frosted is denser while retaining the same live backdrop.
-    CGFloat top = _clear ? (dark ? 0.25 : 0.19) : (dark ? 0.38 : 0.29);
-    CGFloat middle = _clear ? (dark ? 0.17 : 0.13) : (dark ? 0.29 : 0.22);
-    CGFloat bottom = _clear ? (dark ? 0.30 : 0.23) : (dark ? 0.42 : 0.32);
-    _tintGradient.colors = @[
-        (id)[UIColor colorWithWhite:0.015 alpha:top].CGColor,
-        (id)[UIColor colorWithWhite:0.035 alpha:middle].CGColor,
-        (id)[UIColor colorWithWhite:0.0 alpha:bottom].CGColor
-    ];
-    _sheenGradient.colors = @[
-        (id)[UIColor colorWithWhite:1.0 alpha:(dark ? 0.13 : 0.10)].CGColor,
-        (id)[UIColor colorWithWhite:1.0 alpha:0.025].CGColor,
-        (id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor
-    ];
-    _innerRim.strokeColor = [UIColor colorWithWhite:1.0 alpha:(dark ? 0.11 : 0.08)].CGColor;
+    if (!_clear) {
+        // Native Frosted: no custom outline, no specular stroke, no extra glass sheet.
+        _tintGradient.colors = @[
+            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.22 : 0.30)].CGColor,
+            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.30 : 0.38)].CGColor
+        ];
+        _sheenGradient.hidden = YES;
+        _innerRim.hidden = YES;
+        self.layer.borderWidth = 0.0;
+    } else {
+        // Clear mode deliberately has NO UIVisualEffectView blur. It is a smoked,
+        // translucent surface with a restrained reflection and glass rim instead.
+        _tintGradient.colors = @[
+            (id)[UIColor colorWithWhite:0.015 alpha:(dark ? 0.16 : 0.12)].CGColor,
+            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.23 : 0.17)].CGColor,
+            (id)[UIColor colorWithWhite:0.0 alpha:(dark ? 0.28 : 0.21)].CGColor
+        ];
+        _sheenGradient.hidden = NO;
+        _sheenGradient.colors = @[
+            (id)[UIColor colorWithWhite:1.0 alpha:(dark ? 0.15 : 0.12)].CGColor,
+            (id)[UIColor colorWithWhite:1.0 alpha:0.035].CGColor,
+            (id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor
+        ];
+        _innerRim.hidden = NO;
+        _innerRim.strokeColor = [UIColor colorWithWhite:1.0 alpha:(dark ? 0.24 : 0.18)].CGColor;
+        self.layer.borderWidth = 0.0;
+    }
     [self setNeedsLayout];
-}
-
-- (void)updateEdgeContourForTraits:(UITraitCollection *)traits {
-    BOOL dark = _adaptiveStyle == UIUserInterfaceStyleDark ||
-        (_adaptiveStyle == UIUserInterfaceStyleUnspecified &&
-         traits.userInterfaceStyle == UIUserInterfaceStyleDark);
-    UIColor *edge = [UIColor colorWithWhite:1.0 alpha:(dark ? 0.25 : 0.16)];
-    self.layer.borderColor = edge.CGColor;
-    self.layer.borderWidth = 0.65;
 }
 
 - (void)applyAppearanceForTraits:(UITraitCollection *)traits {
     [self updateModeLayers];
-    [self updateEdgeContourForTraits:traits ?: _blurView.traitCollection];
 }
 
 - (void)setAdaptiveStyle:(UIUserInterfaceStyle)adaptiveStyle {
@@ -151,9 +158,12 @@
 - (void)setClear:(BOOL)clear {
     if (_clear == clear) return;
     _clear = clear;
-    [self animateMaterialIn];
+    if (clear) {
+        [_materialAnimator stopAnimation:YES];
+        _blurView.effect = nil;
+    }
     [self updateModeLayers];
-    [self applyAppearanceForTraits:_blurView.traitCollection];
+    [self animateMaterialIn];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
@@ -167,6 +177,7 @@
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     [self applyAppearanceForTraits:_blurView.traitCollection];
+    if (!_clear && self.window && !_blurView.effect) [self animateMaterialIn];
 }
 
 - (void)layoutSubviews {
@@ -180,6 +191,6 @@
     _innerRim.frame = self.bounds;
     CGRect inset = CGRectInset(self.bounds, 0.8, 0.8);
     _innerRim.path = [UIBezierPath bezierPathWithRoundedRect:inset
-                                               cornerRadius:MAX(0.0, self.layer.cornerRadius - 0.8)].CGPath;
+        cornerRadius:MAX(0.0, self.layer.cornerRadius - 0.8)].CGPath;
 }
 @end
