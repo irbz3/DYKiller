@@ -16,6 +16,7 @@ static char kDKCompatPlusAnchorKey;
 static char kDKCompatIndividualSlotFrameKey;
 static char kDKCompatTopRetryKey;
 static char kDKCompatBottomRetryKey;
+static char kDKCompatBottomPostLayoutKey;
 static char kDKCompatGlassRemovalKey;
 static char kDKCompatSelectionPillKey;
 static char kDKCompatTopSelectionPillKey;
@@ -551,6 +552,21 @@ static void DKCompatApplyBottomBar(UIView *bar) {
 
 static void DKCompatApplyTopBar(UIView *container);
 static void DKCompatApplyBottomBar(UIView *bar);
+static void DKCompatScheduleBottomPostLayoutRefresh(UIView *bar) {
+    if (!bar || !bar.window || objc_getAssociatedObject(bar, &kDKCompatBottomPostLayoutKey)) return;
+    NSObject *token = [NSObject new];
+    objc_setAssociatedObject(bar, &kDKCompatBottomPostLayoutKey, token, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakBar = bar;
+    // Read the tab buttons again after UIKit and Douyin finish the current layout
+    // transaction. Their frames can still be stale inside the parent's layoutSubviews.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *strongBar = weakBar;
+        if (!strongBar || objc_getAssociatedObject(strongBar, &kDKCompatBottomPostLayoutKey) != token) return;
+        objc_setAssociatedObject(strongBar, &kDKCompatBottomPostLayoutKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (strongBar.window) DKCompatApplyBottomBar(strongBar);
+    });
+}
+
 
 static void DKCompatRetryLayout(UIView *host, const void *key, BOOL topBar, NSUInteger attempt) {
     static const NSTimeInterval delays[] = { 0.05, 0.12, 0.25, 0.50, 0.90 };
@@ -640,7 +656,7 @@ static void DKCompatScheduleBarsRefresh(UIView *hitView) {
 - (void)didMoveToWindow { %orig; if (((UIView *)self).window) { DKCompatApplyTopBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatTopRetryKey, YES); } }
 %end
 %hook AWENormalModeTabBar
-- (void)layoutSubviews { %orig; DKCompatApplyBottomBar((UIView *)self); }
+- (void)layoutSubviews { %orig; DKCompatApplyBottomBar((UIView *)self); DKCompatScheduleBottomPostLayoutRefresh((UIView *)self); }
 - (void)didMoveToWindow { %orig; if (((UIView *)self).window) { DKCompatApplyBottomBar((UIView *)self); DKCompatScheduleLayoutRetry((UIView *)self, &kDKCompatBottomRetryKey, NO); } }
 %end
 %end
