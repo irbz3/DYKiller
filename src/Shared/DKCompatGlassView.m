@@ -9,6 +9,10 @@
     CAGradientLayer *_sheenGradient;
     CAShapeLayer *_innerRim;
     UIViewPropertyAnimator *_materialAnimator;
+    BOOL _materialVisible;
+    BOOL _materialTransitioningIn;
+    BOOL _materialTransitioningOut;
+    NSUInteger _transitionGeneration;
 }
 
 - (instancetype)initWithClear:(BOOL)clear {
@@ -68,19 +72,32 @@
     // ThickMaterial is the native live UIKit blur, not a tinted translucent overlay.
     // It gives the Frosted preset enough diffusion to visibly soften video and text
     // behind the dock while retaining Apple's system material behavior.
-    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThickMaterial];
+    return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
 }
 
 - (void)animateMaterialIn {
+    // Idempotent: layoutSubviews/didMoveToWindow may request the same entrance
+    // more than once. Never cancel and restart an entrance already in progress.
+    if (_materialVisible || _materialTransitioningIn) return;
+    _transitionGeneration++;
+    NSUInteger generation = _transitionGeneration;
+    _materialTransitioningOut = NO;
     [_materialAnimator stopAnimation:YES];
+    _materialTransitioningIn = YES;
     if (_clear) {
         _blurView.effect = nil;
+        [_tintView.layer removeAnimationForKey:@"dk.clear.disappear"];
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
         fade.fromValue = @0.55;
         fade.toValue = @1.0;
-        fade.duration = 0.22;
+        fade.duration = 0.24;
         fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
         [_tintView.layer addAnimation:fade forKey:@"dk.clear.appear"];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (self->_transitionGeneration != generation) return;
+            self->_materialTransitioningIn = NO;
+            self->_materialVisible = YES;
+        });
         return;
     }
     _blurView.effect = nil;
@@ -88,26 +105,47 @@
         curve:UIViewAnimationCurveEaseInOut animations:^{
             self->_blurView.effect = [self blurEffectForMode];
         }];
+    [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
+        if (self->_transitionGeneration != generation) return;
+        self->_materialTransitioningIn = NO;
+        self->_materialVisible = YES;
+    }];
     [_materialAnimator startAnimation];
 }
 
 - (void)animateMaterialOutWithCompletion:(void (^)(void))completion {
+    if (_materialTransitioningOut) return;
+    _transitionGeneration++;
+    NSUInteger generation = _transitionGeneration;
+    _materialTransitioningIn = NO;
+    _materialTransitioningOut = YES;
     [_materialAnimator stopAnimation:YES];
     if (_clear) {
+        [_tintView.layer removeAnimationForKey:@"dk.clear.appear"];
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
         fade.fromValue = @1.0;
         fade.toValue = @0.0;
-        fade.duration = 0.18;
+        fade.duration = 0.20;
         fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
         [_tintView.layer addAnimation:fade forKey:@"dk.clear.disappear"];
-        if (completion) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.19 * NSEC_PER_SEC)), dispatch_get_main_queue(), completion);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.21 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (self->_transitionGeneration != generation) return;
+            self->_materialTransitioningOut = NO;
+            self->_materialVisible = NO;
+            if (completion) completion();
+        });
         return;
     }
     _materialAnimator = [[UIViewPropertyAnimator alloc] initWithDuration:0.24
         curve:UIViewAnimationCurveEaseInOut animations:^{
             self->_blurView.effect = nil;
         }];
-    if (completion) [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) { completion(); }];
+    [_materialAnimator addCompletion:^(__unused UIViewAnimatingPosition position) {
+        if (self->_transitionGeneration != generation) return;
+        self->_materialTransitioningOut = NO;
+        self->_materialVisible = NO;
+        if (completion) completion();
+    }];
     [_materialAnimator startAnimation];
 }
 
@@ -161,10 +199,13 @@
 - (void)setClear:(BOOL)clear {
     if (_clear == clear) return;
     _clear = clear;
-    if (clear) {
-        [_materialAnimator stopAnimation:YES];
-        _blurView.effect = nil;
-    }
+    // A mode switch is a real material transition even if the previous mode
+    // was already fully visible.
+    _materialVisible = NO;
+    _materialTransitioningIn = NO;
+    _materialTransitioningOut = NO;
+    [_materialAnimator stopAnimation:YES];
+    _blurView.effect = nil;
     [self updateModeLayers];
     [self animateMaterialIn];
 }
@@ -180,7 +221,7 @@
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     [self applyAppearanceForTraits:_blurView.traitCollection];
-    if (!_clear && self.window && !_blurView.effect) [self animateMaterialIn];
+    if (!_clear && self.window && !_materialVisible && !_materialTransitioningIn && !_materialTransitioningOut) [self animateMaterialIn];
 }
 
 - (void)layoutSubviews {
