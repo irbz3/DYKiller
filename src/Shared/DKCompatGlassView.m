@@ -120,3 +120,5 @@
     _blurView.layer.cornerRadius = self.layer.cornerRadius;
 }
 @end
+
+// CI validation: compile the isolated native-material transition changes on this PR revision.
