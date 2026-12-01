@@ -161,7 +161,7 @@ static CGRect DKCompatFrameInContainer(UIView *view, UIView *container) {
 // foreground color as a practical contrast signal on iOS 18, where UIKit has no public
 // API for reading the pixels behind a UIVisualEffectView.
 static void DKCompatCollectLabelInk(UIView *view, NSUInteger *lightCount, NSUInteger *darkCount) {
-    if (!view || view.hidden || view.alpha < 0.15) return;
+    if (!view || view.hidden || view.alpha < 0.15 || view.layer.opacity < 0.15) return;
     UIColor *ink = nil;
     if ([view isKindOfClass:UILabel.class] && ((UILabel *)view).text.length > 0) {
         UILabel *label = (UILabel *)view;
